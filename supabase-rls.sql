@@ -831,3 +831,20 @@ $$;
 
 revoke all on function public.match_agronomy_knowledge(text, text, text, integer) from public, anon;
 grant execute on function public.match_agronomy_knowledge(text, text, text, integer) to authenticated;
+
+-- Allow 'dron' expense category in field_finances without breaking existing rows.
+do $$
+begin
+  if exists (
+    select 1
+    from pg_constraint
+    where conname = 'field_finances_category_check'
+      and conrelid = 'public.field_finances'::regclass
+  ) then
+    alter table public.field_finances drop constraint field_finances_category_check;
+  end if;
+  alter table public.field_finances
+    add constraint field_finances_category_check
+    check (category in ('gübre', 'ilaç', 'mazot', 'sulama', 'dron', 'işçilik', 'hasat', 'diğer'));
+end;
+$$;
