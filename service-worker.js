@@ -1,11 +1,13 @@
-const CACHE_NAME = 'mecmua-shell-v4';
+const CACHE_NAME = 'mecmua-shell-v5';
 const APP_SHELL = [
   './',
   './index.html',
+  './app.js',
   './auth-service.js',
   './agronomy-data.js',
   './offline-store.js',
   './manifest.webmanifest',
+  './icons/brand-logo.png',
   './icons/icon.svg',
   './icons/icon-192.png',
   './icons/icon-512.png'
