@@ -58,7 +58,7 @@ The application has no custom backend server. Supabase provides authentication, 
   - The offline banner explains that weather, soil, sign-in, and journal data require a connection; weather/soil data is never shown as fresh offline data
 
 - **Gemini AI agronomy assistance**
-  - Gemini 2.5 Flash photo and daily field analysis run through the authenticated Supabase Edge Function; the Google AI key remains server-side
+  - Gemini 3.8 Flash photo and daily field analysis run through the authenticated Supabase Edge Function; the Google AI key remains server-side
   - Photo analysis combines the captured field image with available crop, temperature, humidity, and soil moisture context
   - Daily agronomy review uses available soil, NDVI, wind, and water-balance measurements and is included in the printable report
 
@@ -84,7 +84,7 @@ The application has no custom backend server. Supabase provides authentication, 
 - ISRIC SoilGrids REST API
 - Lucide Icons
 - Supabase Edge Functions
-- Google Gemini 2.5 Flash
+- Google Gemini 3.8 Flash
 
 ## Usage
 
@@ -130,7 +130,7 @@ For later web changes, run `npm run cap:sync`. Open `ios/App/App.xcworkspace` in
 - `supabase-rls.sql`
   - Admin-only assignment policies, profile synchronization trigger, and profile backfill
 - `supabase/functions/gemini-analyze/index.ts`
-  - Authenticated Gemini 2.5 Flash Edge Function; reads `GEMINI_API_KEY` from Supabase secrets
+  - Authenticated Gemini 3.8 Flash Edge Function; reads `GEMINI_API_KEY` from Supabase secrets
 - `operator-panel.html`
   - Standalone simulated drone operator panel
 - `manifest.webmanifest` and `service-worker.js`
@@ -259,7 +259,7 @@ Uygulamanın özel bir backend sunucusu yoktur. Kimlik doğrulama, atanan arazi 
   - Çevrimdışı banner; hava, toprak, giriş ve günlük verilerinin bağlantı gerektirdiğini açıkça gösterir
 
 - Gemini yapay zeka ziraat desteği
-  - Gemini 2.5 Flash fotoğraf ve günlük tarla analizleri, Supabase oturumuyla doğrulanan Edge Function üzerinden çalışır; Google AI anahtarı yalnızca sunucu secret'ında kalır
+  - Gemini 3.8 Flash fotoğraf ve günlük tarla analizleri, Supabase oturumuyla doğrulanan Edge Function üzerinden çalışır; Google AI anahtarı yalnızca sunucu secret'ında kalır
   - Fotoğraf analizi görüntüyü ürün, sıcaklık, nem ve toprak nemi bağlamıyla değerlendirir
   - Günlük ziraat yorumu mevcut toprak, NDVI, rüzgâr ve su bilançosu ölçümlerini kullanır ve yazdırılabilir rapora eklenir
 
@@ -285,7 +285,7 @@ Teknolojiler
 - ISRIC SoilGrids REST API
 - Lucide Icons
 - Supabase Edge Functions
-- Google Gemini 2.5 Flash
+- Google Gemini 3.8 Flash
 
 Kullanım
 
@@ -318,7 +318,7 @@ Yapı
 - supabase-rls.sql
   - Admin kontrollü atama RLS politikaları, profil tetikleyicisi ve mevcut kullanıcı aktarımı
 - `supabase/functions/gemini-analyze/index.ts`
-  - Supabase secret alanındaki `GEMINI_API_KEY` ile çalışan, oturum doğrulamalı Gemini 2.5 Flash Edge Function
+  - Supabase secret alanındaki `GEMINI_API_KEY` ile çalışan, oturum doğrulamalı Gemini 3.8 Flash Edge Function
 - operator-panel.html
   - Ayrı sayfada çalışan İHA kontrol simülasyonu
 
@@ -365,3 +365,34 @@ Geliştirme Amacı
 
 MECMua, modern tarım operasyonlarını dijitalleştiren ve tarımsal kararları daha verimli hale getiren bir çözüm olarak tasarlanmıştır. Proje, araziye dayalı karar destek sistemleri için güçlü bir örnek uygulamadır ve gelecekte gerçek sensör verileri, veritabanı entegrasyonu ve mobil uygulama desteğiyle genişletilebilir.
 
+## Supabase Edge Functions & Secrets (FAZ 1–3)
+
+No API keys are stored in client-side code. Configure all secrets in Supabase Edge Functions:
+
+```sh
+# 1. Gemini AI (model: gemini-3.8-flash)
+supabase secrets set GEMINI_API_KEY="YOUR_GEMINI_API_KEY"
+supabase functions deploy gemini-analyze
+
+# 2. Real Satellite NDVI Proxy (AgroMonitoring)
+supabase secrets set AGRO_API_KEY="YOUR_AGROMONITORING_API_KEY"
+supabase functions deploy agromonitoring-ndvi
+
+# 3. Telegram Frost & Spraying Alerts
+supabase secrets set TELEGRAM_BOT_TOKEN="YOUR_TELEGRAM_BOT_TOKEN" TELEGRAM_CHAT_ID="YOUR_TELEGRAM_CHAT_ID"
+supabase functions deploy send-alert
+```
+
+If `AGRO_API_KEY` is not set, the map automatically stays on the modeled NDVI layer. If `TELEGRAM_BOT_TOKEN` or `TELEGRAM_CHAT_ID` is not set, browser `Notification` API alerts continue to work without sending Telegram messages.
+
+---
+
+### Türkçe Kurulum Özeti (Edge Function Secrets)
+
+İstemci kodunda hiçbir gizli API anahtarı tutulmaz. Tüm anahtarlar Supabase Edge Function Secrets alanına eklenir:
+
+- `GEMINI_API_KEY` → `gemini-analyze` (`gemini-3.8-flash`)
+- `AGRO_API_KEY` → `agromonitoring-ndvi` (yoksa otomatik olarak Model NDVI ile devam eder)
+- `TELEGRAM_BOT_TOKEN` ve `TELEGRAM_CHAT_ID` → `send-alert` (yoksa yalnızca tarayıcı `Notification` uyarıları çalışır)
+
+`field_finances` tablosuna `dron` gider kategorisini eklemek için güncellenen `supabase-rls.sql` dosyasını Supabase SQL Editor'da tekrar çalıştırın.

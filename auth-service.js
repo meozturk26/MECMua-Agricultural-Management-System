@@ -9,11 +9,14 @@
     window.MECMuaAuth = {
       get user() { return null; },
       getGeminiFunctionConfig: () => { throw sdkError; },
+      getEdgeFunctionConfig: () => { throw sdkError; },
       getSession: async () => { throw sdkError; },
       syncOfflineQueue: async () => { throw sdkError; },
       signIn: async () => { throw sdkError; },
       signUp: async () => { throw sdkError; },
       signOut: async () => { throw sdkError; },
+      resetPasswordForEmail: async () => { throw sdkError; },
+      updatePassword: async () => { throw sdkError; },
       isAdmin: async () => { throw sdkError; },
       listAssignedFields: async () => { throw sdkError; },
       listFieldLogs: async () => { throw sdkError; },
@@ -228,6 +231,12 @@
         apikey: SUPABASE_ANON_KEY
       };
     },
+    getEdgeFunctionConfig(functionName) {
+      return {
+        url: `${SUPABASE_URL}/functions/v1/${encodeURIComponent(functionName)}`,
+        apikey: SUPABASE_ANON_KEY
+      };
+    },
     async getSession() {
       const { data, error } = await client.auth.getSession();
       if (error) throw error;
@@ -342,6 +351,25 @@
     async signOut() {
       const { error } = await client.auth.signOut();
       if (error) throw error;
+    },
+    async resetPasswordForEmail(email) {
+      const normalizedEmail = typeof email === 'string' ? email.trim() : '';
+      if (!normalizedEmail || !normalizedEmail.includes('@')) {
+        throw new Error('Geçerli bir e-posta adresi girin.');
+      }
+      const { data, error } = await client.auth.resetPasswordForEmail(normalizedEmail, {
+        redirectTo: window.location.href.split('#')[0]
+      });
+      if (error) throw error;
+      return data;
+    },
+    async updatePassword(newPassword) {
+      if (typeof newPassword !== 'string' || newPassword.length < 6) {
+        throw new Error('Yeni şifre en az 6 karakter olmalıdır.');
+      }
+      const { data, error } = await client.auth.updateUser({ password: newPassword });
+      if (error) throw error;
+      return data;
     },
     async isAdmin(userId) {
       return checkAdmin(userId);
@@ -510,7 +538,7 @@
         entry_date: entry.entry_date || new Date().toISOString().slice(0, 10)
       };
       if (!['expense', 'income'].includes(record.entry_type) ||
-          !['gübre', 'ilaç', 'mazot', 'sulama', 'işçilik', 'hasat', 'diğer'].includes(record.category) ||
+          !['gübre', 'ilaç', 'mazot', 'sulama', 'dron', 'işçilik', 'hasat', 'diğer'].includes(record.category) ||
           !Number.isFinite(record.amount) || record.amount <= 0 ||
           !Number.isFinite(record.area_dekar) || record.area_dekar <= 0) {
         throw new RangeError('Finance entry values are invalid.');
@@ -817,13 +845,18 @@
     sendDuoSync
   };
 
-  client.auth.onAuthStateChange((_event, session) => {
+  client.auth.onAuthStateChange((event, session) => {
     if (duoChannelUserId && duoChannelUserId !== session?.user?.id) {
       removeDuoChannel();
     }
     currentUser = session?.user ?? null;
     window.dispatchEvent(new CustomEvent('mecmua-auth-state', {
-      detail: { user: currentUser }
+      detail: { user: currentUser, event }
     }));
+    if (event === 'PASSWORD_RECOVERY') {
+      window.dispatchEvent(new CustomEvent('mecmua-password-recovery', {
+        detail: { user: currentUser }
+      }));
+    }
   });
 })();

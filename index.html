@@ -3633,6 +3633,7 @@
         <input class="auth-input" id="authGatePassword" name="password" type="password" autocomplete="current-password" minlength="6" required>
         <p class="auth-message" id="authGateStatus" role="status" aria-live="polite"></p>
         <button type="submit" class="btn-auth-submit" id="authGateSubmit">Giriş Yap</button>
+        <button type="button" class="btn-auth-secondary" id="authGateForgotPassword" style="margin-top:6px;width:100%;" onclick="requestPasswordReset()">Şifremi Unuttum</button>
       </form>
     </section>
     <footer class="auth-gate-contact">
@@ -4024,6 +4025,9 @@
               <svg data-mecmua-icon="leaf" data-mecmua-class="mecmua-icon--button"></svg>
               <span id="ndviToggleLabel">Uydu NDVI Katmanı: Aç</span>
             </button>
+            <button type="button" class="btn-ndvi-toggle" id="ndviSourceModeButton" aria-pressed="false" onclick="toggleNdviSourceMode()">
+              <span id="ndviSourceModeLabel">Uydu NDVI: Model</span>
+            </button>
             <div class="ndvi-legend hidden" id="ndviLegend">
               <span id="ndviLegendLow">0.2 Stresli</span>
               <div class="ndvi-gradient" aria-hidden="true"></div>
@@ -4051,6 +4055,10 @@
           <button type="button" class="btn-coordinate camera-panel-trigger hidden" id="openFieldLogModalButton" onclick="openFieldLogModal()">
             <i data-lucide="notebook-text" style="width:15px;height:15px;"></i>
             <span id="openFieldLogModalLabel">Tarla Günlüğü</span>
+          </button>
+          <button type="button" class="btn-coordinate camera-panel-trigger" id="voiceFieldNoteButton" onclick="openVoiceFieldNote()">
+            <i data-lucide="mic" style="width:15px;height:15px;"></i>
+            <span id="voiceFieldNoteLabel">Sesli Not Al</span>
           </button>
 
           <div>
@@ -4128,8 +4136,9 @@
             <input type="number" id="ruleThreshold" value="10" placeholder="Eşik Değer" class="form-control" />
           </div>
 
-          <div class="rule-action-row">
-            <input type="text" id="ruleAction" placeholder="Tetiklenecek Aksiyon (Örn: Sera ısıtıcılarını %80 güçte aç)" class="form-control" style="font-weight:400;" />
+          <div class="rule-action-row" style="flex-wrap:wrap;gap:8px;">
+            <input type="text" id="ruleAction" placeholder="Tetiklenecek Aksiyon (Örn: Sera ısıtıcılarını %80 güçte aç)" class="form-control" style="font-weight:400;flex:1;min-width:200px;" />
+            <input type="url" id="ruleWebhookUrl" placeholder="Webhook URL (isteğe bağlı, https://...)" class="form-control" style="font-weight:400;flex:1;min-width:200px;" />
             <button onclick="addCustomRule()" class="btn-add-rule" id="btnAddRule">+ Senaryo Ekle</button>
           </div>
         </div>
@@ -4200,6 +4209,10 @@
         </div>
         <label for="fieldLogNote" id="fieldLogNoteLabel">Not</label>
         <textarea class="form-control field-log-note" id="fieldLogNote" maxlength="1000" placeholder="İşlem notu"></textarea>
+        <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:6px;">
+          <button type="button" class="btn-auth-secondary" id="fieldLogVoiceButton" onclick="startFieldLogVoiceDictation()">🎙️ Sesli Dikte (tr-TR)</button>
+          <button type="button" class="btn-auth-secondary" id="fieldLogAiSummaryButton" onclick="summarizeFieldNoteWithAi()">✨ AI ile Özetle</button>
+        </div>
         <p class="field-log-status" id="fieldLogStatus" role="status" aria-live="polite"></p>
         <div class="field-log-actions">
           <button type="button" class="btn-auth-secondary hidden" id="cancelFieldLogEditButton" onclick="cancelFieldLogEdit()">İptal</button>
@@ -4623,7 +4636,7 @@
           <select class="form-control" id="financeEntryType" required><option value="expense">Gider</option><option value="income">Gelir</option></select>
           <label for="financeCategory" data-tr="Kategori" data-en="Category">Kategori</label>
           <select class="form-control" id="financeCategory" required>
-            <option value="gübre">Gübre</option><option value="ilaç">İlaç</option><option value="mazot">Mazot</option><option value="sulama">Sulama</option><option value="işçilik">İşçilik</option><option value="hasat">Hasat</option><option value="diğer">Diğer</option>
+            <option value="ilaç">İlaç</option><option value="gübre">Gübre</option><option value="mazot">Mazot</option><option value="sulama">Sulama</option><option value="dron">Dron</option><option value="işçilik">İşçilik</option><option value="hasat">Hasat</option><option value="diğer">Diğer</option>
           </select>
           <label for="financeAmount" data-tr="Tutar (₺)" data-en="Amount (₺)">Tutar (₺)</label>
           <input class="form-control" id="financeAmount" type="number" min="0.01" step="0.01" required>
@@ -6242,6 +6255,50 @@
       return { raw, smooth };
     }
 
+    const ruleWebhookThrottle = new Map();
+    const ruleWebhookStatus = new Map();
+    const RULE_WEBHOOK_COOLDOWN_MS = 5 * 60 * 1000;
+
+    async function dispatchRuleWebhook(rule, metricInfo, actionText) {
+      const url = typeof rule.webhookUrl === 'string' ? rule.webhookUrl.trim() : '';
+      if (!url || !/^https?:\/\//i.test(url)) return;
+      const now = Date.now();
+      const lastSent = ruleWebhookThrottle.get(rule.id) || 0;
+      if (now - lastSent < RULE_WEBHOOK_COOLDOWN_MS) return;
+      ruleWebhookThrottle.set(rule.id, now);
+      const payload = {
+        field: activeAssignedField?.field_name || currentRegion || 'MECMua Parseli',
+        rule: `${metricInfo.name} ${rule.operator} ${rule.threshold}${metricInfo.unit}`,
+        sensorValue: metricInfo.val,
+        threshold: rule.threshold,
+        action: actionText,
+        triggeredAt: new Date().toISOString()
+      };
+      try {
+        const res = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        if (!res.ok) {
+          throw new Error(`HTTP ${res.status}`);
+        }
+        ruleWebhookStatus.set(rule.id, { ok: true, message: `Webhook gönderildi (${new Date().toLocaleTimeString('tr-TR')})` });
+      } catch (error) {
+        console.warn('Webhook POST failed:', error);
+        ruleWebhookStatus.set(rule.id, {
+          ok: false,
+          message: `Webhook uyarısı (CORS/bağlantı hatası): ${error.message || 'İstek engellendi.'}`
+        });
+      }
+      const statusEl = document.getElementById(`ruleWebhookStatus-${rule.id}`);
+      if (statusEl) {
+        const st = ruleWebhookStatus.get(rule.id);
+        statusEl.textContent = st?.message || '';
+        statusEl.style.color = st?.ok ? '#74A886' : '#E07A5F';
+      }
+    }
+
     function evaluateAndRenderRules() {
       const container = document.getElementById('automationRulesList');
       const t = uiTranslations[currentLang];
@@ -6260,6 +6317,13 @@
         const isTriggered = hasValue && (rule.operator === '<' ? (m.val < rule.threshold) : (m.val > rule.threshold));
         const actionText = currentLang === 'tr' ? (rule.actionTr || rule.actionEn) : (rule.actionEn || rule.actionTr);
         const liveValue = hasValue ? formatAgriNumber(m.val, 1) : '--';
+        const st = ruleWebhookStatus.get(rule.id);
+        if (isTriggered && rule.webhookUrl) {
+          dispatchRuleWebhook(rule, m, actionText);
+        }
+        const safeWebhookNote = st
+          ? `<div id="ruleWebhookStatus-${rule.id}" style="font-size:11px;margin-top:4px;color:${st.ok ? '#74A886' : '#E07A5F'};"></div>`
+          : (rule.webhookUrl ? `<div id="ruleWebhookStatus-${rule.id}" style="font-size:11px;margin-top:4px;color:#9BA69E;">Webhook hazır</div>` : '');
 
         return `
           <div class="rule-item ${isTriggered ? 'is-triggered' : ''}">
@@ -6271,6 +6335,7 @@
                 </span>
               </div>
               <p class="rule-act">→ ${actionText}</p>
+              ${safeWebhookNote}
             </div>
             <button onclick="deleteRule(${rule.id})" class="btn-del no-print" title="${t.delRuleTitle}">
               <i data-lucide="trash-2" style="width:16px;height:16px;"></i>
@@ -6278,6 +6343,13 @@
           </div>
         `;
       }).join('');
+      for (const rule of customRules) {
+        const st = ruleWebhookStatus.get(rule.id);
+        if (st) {
+          const el = document.getElementById(`ruleWebhookStatus-${rule.id}`);
+          if (el) el.textContent = st.message;
+        }
+      }
       if (window.lucide) lucide.createIcons();
     }
 
@@ -6287,9 +6359,15 @@
       const operator = document.getElementById('ruleOperator').value;
       const threshold = parseFloat(document.getElementById('ruleThreshold').value);
       const action = document.getElementById('ruleAction').value.trim();
+      const webhookInput = document.getElementById('ruleWebhookUrl');
+      const webhookUrl = webhookInput ? webhookInput.value.trim() : '';
 
       if (isNaN(threshold) || !action) {
         alert(t.alertInvalidRule);
+        return;
+      }
+      if (webhookUrl && !/^https?:\/\//i.test(webhookUrl)) {
+        alert('Webhook URL http:// veya https:// ile başlamalıdır.');
         return;
       }
 
@@ -6299,9 +6377,11 @@
         operator,
         threshold,
         actionTr: action,
-        actionEn: action
+        actionEn: action,
+        webhookUrl
       });
       document.getElementById('ruleAction').value = '';
+      if (webhookInput) webhookInput.value = '';
       evaluateAndRenderRules();
     }
 
@@ -9513,6 +9593,9 @@
               icon: './icons/icon-192.png'
             });
             sentFieldNotifications.add(notificationKey);
+            if (alert.alert_type === 'frost' || alert.alert_type === 'wind') {
+              sendTelegramAlertProxy(alert);
+            }
           }
         } catch (error) {
           console.error(`Could not persist ${alert.alert_type} field alert:`, error);
@@ -11570,6 +11653,301 @@
 
     updateDroneModelOptions();
     updateDroneModelSpecs();
+  </script>
+
+  <div class="auth-modal-backdrop hidden" id="passwordRecoveryModal" aria-modal="true" role="dialog" aria-labelledby="passwordRecoveryTitle">
+    <section class="auth-modal" style="max-width:420px;">
+      <div class="auth-modal-header">
+        <h2 id="passwordRecoveryTitle">Yeni Şifre Belirle</h2>
+        <button type="button" class="auth-close" aria-label="Kapat" onclick="closePasswordRecoveryModal()">×</button>
+      </div>
+      <form class="auth-form" id="passwordRecoveryForm" onsubmit="submitPasswordRecovery(event)" novalidate>
+        <label for="recoveryNewPassword">Yeni şifre (en az 6 karakter)</label>
+        <input class="auth-input" id="recoveryNewPassword" type="password" minlength="6" required autocomplete="new-password">
+        <label for="recoveryConfirmPassword">Yeni şifre tekrar</label>
+        <input class="auth-input" id="recoveryConfirmPassword" type="password" minlength="6" required autocomplete="new-password">
+        <p class="auth-message" id="passwordRecoveryStatus" role="status" aria-live="polite"></p>
+        <button type="submit" class="btn-auth-submit" id="passwordRecoverySubmit">Şifreyi Güncelle</button>
+      </form>
+    </section>
+  </div>
+
+  <script>
+    async function requestPasswordReset() {
+      const status = document.getElementById('authGateStatus');
+      const identifier = document.getElementById('authGateIdentifier')?.value.trim() || '';
+      if (!identifier || !identifier.includes('@')) {
+        status.textContent = 'Şifre sıfırlama bağlantısı için lütfen geçerli bir e-posta adresi girin.';
+        status.classList.add('error');
+        return;
+      }
+      status.classList.remove('error');
+      status.textContent = 'Sıfırlama bağlantısı gönderiliyor...';
+      try {
+        await window.MECMuaAuth.resetPasswordForEmail(identifier);
+        status.textContent = 'Şifre sıfırlama bağlantısı e-posta adresinize gönderildi. Gelen kutunuzu kontrol edin.';
+      } catch (error) {
+        status.textContent = error.message || 'Sıfırlama bağlantısı gönderilemedi.';
+        status.classList.add('error');
+      }
+    }
+
+    function openPasswordRecoveryModal() {
+      const modal = document.getElementById('passwordRecoveryModal');
+      if (modal) modal.classList.remove('hidden');
+      const status = document.getElementById('passwordRecoveryStatus');
+      if (status) {
+        status.textContent = '';
+        status.classList.remove('error');
+      }
+    }
+
+    function closePasswordRecoveryModal() {
+      const modal = document.getElementById('passwordRecoveryModal');
+      if (modal) modal.classList.add('hidden');
+    }
+
+    async function submitPasswordRecovery(event) {
+      event.preventDefault();
+      const pw1 = document.getElementById('recoveryNewPassword').value;
+      const pw2 = document.getElementById('recoveryConfirmPassword').value;
+      const status = document.getElementById('passwordRecoveryStatus');
+      const submit = document.getElementById('passwordRecoverySubmit');
+      status.classList.remove('error');
+      if (pw1.length < 6) {
+        status.textContent = 'Yeni şifre en az 6 karakter olmalıdır.';
+        status.classList.add('error');
+        return;
+      }
+      if (pw1 !== pw2) {
+        status.textContent = 'Şifreler birbiriyle eşleşmiyor.';
+        status.classList.add('error');
+        return;
+      }
+      submit.disabled = true;
+      try {
+        await window.MECMuaAuth.updatePassword(pw1);
+        status.textContent = 'Şifreniz başarıyla güncellendi.';
+        window.setTimeout(() => closePasswordRecoveryModal(), 1200);
+      } catch (error) {
+        status.textContent = error.message || 'Şifre güncellenemedi.';
+        status.classList.add('error');
+      } finally {
+        submit.disabled = false;
+      }
+    }
+
+    window.addEventListener('mecmua-password-recovery', () => openPasswordRecoveryModal());
+
+    function openVoiceFieldNote() {
+      if (typeof openFieldLogModal === 'function' && activeAssignedField?.id) {
+        openFieldLogModal();
+        startFieldLogVoiceDictation();
+        return;
+      }
+      const status = document.getElementById('fieldLogStatus');
+      const modal = document.getElementById('fieldLogModal');
+      if (modal) modal.classList.remove('hidden');
+      if (status) {
+        status.textContent = 'Tarihli sesli notu doğrudan yazabilir veya dikte edebilirsiniz.';
+      }
+      startFieldLogVoiceDictation();
+    }
+
+    let activeVoiceRecognition = null;
+    function startFieldLogVoiceDictation() {
+      const noteEl = document.getElementById('fieldLogNote');
+      const statusEl = document.getElementById('fieldLogStatus');
+      const btn = document.getElementById('fieldLogVoiceButton');
+      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SR) {
+        if (statusEl) {
+          statusEl.textContent = 'Bu tarayıcı ses tanımayı desteklemiyor. Lütfen notunuzu elle yazın.';
+        }
+        if (noteEl) noteEl.focus();
+        return;
+      }
+      if (activeVoiceRecognition) {
+        try { activeVoiceRecognition.stop(); } catch (_) {}
+        activeVoiceRecognition = null;
+        if (btn) btn.textContent = '🎙️ Sesli Dikte (tr-TR)';
+        return;
+      }
+      try {
+        const rec = new SR();
+        rec.lang = 'tr-TR';
+        rec.interimResults = false;
+        rec.maxAlternatives = 1;
+        activeVoiceRecognition = rec;
+        if (btn) btn.textContent = '⏹️ Dinlemeyi Durdur';
+        if (statusEl) statusEl.textContent = 'Dinleniyor... Türkçe konuşun.';
+        rec.onresult = (ev) => {
+          const transcript = ev.results?.[0]?.[0]?.transcript?.trim();
+          if (transcript && noteEl) {
+            const stamp = new Date().toLocaleDateString('tr-TR');
+            const entry = `[${stamp}] ${transcript}`;
+            noteEl.value = noteEl.value ? `${noteEl.value}\n${entry}` : entry;
+            if (statusEl) statusEl.textContent = 'Sesli not metne dönüştürüldü ve tarih eklendi.';
+          }
+        };
+        rec.onerror = (ev) => {
+          if (statusEl) statusEl.textContent = `Ses tanıma hatası: ${ev.error || 'Mikrofon iznini kontrol edin.'}`;
+        };
+        rec.onend = () => {
+          activeVoiceRecognition = null;
+          if (btn) btn.textContent = '🎙️ Sesli Dikte (tr-TR)';
+        };
+        rec.start();
+      } catch (error) {
+        activeVoiceRecognition = null;
+        if (btn) btn.textContent = '🎙️ Sesli Dikte (tr-TR)';
+        if (statusEl) statusEl.textContent = error.message || 'Mikrofon başlatılamadı.';
+      }
+    }
+
+    async function summarizeFieldNoteWithAi() {
+      const noteEl = document.getElementById('fieldLogNote');
+      const statusEl = document.getElementById('fieldLogStatus');
+      const noteText = noteEl?.value.trim() || '';
+      if (!noteText) {
+        if (statusEl) statusEl.textContent = 'Özetlemek için önce sesli veya yazılı bir not girin.';
+        return;
+      }
+      if (!window.MECMuaAuth?.user) {
+        if (statusEl) statusEl.textContent = 'AI özeti için oturum açmanız gerekiyor.';
+        return;
+      }
+      if (statusEl) statusEl.textContent = 'Gemini ile özet ve eylem maddeleri oluşturuluyor...';
+      try {
+        const session = await window.MECMuaAuth.getSession();
+        const token = session?.access_token;
+        if (!token) throw new Error('Geçerli oturum bulunamadı.');
+        const cfg = window.MECMuaAuth.getGeminiFunctionConfig();
+        const res = await fetch(cfg.url, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            apikey: cfg.apikey,
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({
+            mode: 'question',
+            question: `Şu saha notunu çiftçi için en fazla 3 kısa eylem maddesine ve tek cümlelik özete dönüştür:\n${noteText}`,
+            fieldContext: {
+              fieldName: activeAssignedField?.field_name || currentRegion || 'MECMua Parseli',
+              region: currentRegion || '',
+              date: new Date().toISOString().slice(0, 10)
+            }
+          })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.text) throw new Error(data.error || 'AI özeti alınamadı.');
+        await window.MECMuaAuth.createFieldDiagnosis({
+          field_id: activeAssignedField?.id || null,
+          field_name: activeAssignedField?.field_name || currentRegion || 'MECMua Parseli',
+          ai_diagnosis: data.text,
+          severity: 'low',
+          notes: noteText.slice(0, 1800)
+        });
+        if (statusEl) statusEl.textContent = 'AI özeti teşhis/not geçmişine kaydedildi.';
+      } catch (error) {
+        if (statusEl) statusEl.textContent = error.message || 'AI özeti kaydedilemedi.';
+      }
+    }
+
+    let ndviSourceMode = 'model';
+    async function toggleNdviSourceMode() {
+      const btn = document.getElementById('ndviSourceModeButton');
+      const label = document.getElementById('ndviSourceModeLabel');
+      const note = document.getElementById('ndviSourceNote');
+      if (ndviSourceMode === 'real') {
+        ndviSourceMode = 'model';
+        if (btn) btn.setAttribute('aria-pressed', 'false');
+        if (label) label.textContent = 'Uydu NDVI: Model';
+        if (note) note.textContent = 'Meteoroloji ve mevsimsel fenoloji modelinden tahmini NDVI; doğrudan uydu ölçümü değildir.';
+        return;
+      }
+      if (!navigator.onLine || !window.MECMuaAuth?.user) {
+        if (note) note.textContent = 'Gerçek uydu NDVI için çevrimiçi oturum gerekir; model NDVI ile devam ediliyor.';
+        return;
+      }
+      const geojson = typeof getNdviGeojson === 'function' ? getNdviGeojson() : null;
+      if (!geojson) {
+        if (note) note.textContent = 'Önce bir parsel sınırı seçin; model NDVI ile devam ediliyor.';
+        return;
+      }
+      if (label) label.textContent = 'Uydu NDVI: Yükleniyor...';
+      try {
+        const session = await window.MECMuaAuth.getSession();
+        const cfg = window.MECMuaAuth.getEdgeFunctionConfig('agromonitoring-ndvi');
+        const res = await fetch(cfg.url, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${session?.access_token || ''}`,
+            apikey: cfg.apikey,
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({
+            fieldId: activeAssignedField?.id || null,
+            fieldName: activeAssignedField?.field_name || currentRegion || 'MECMua Parseli',
+            geojson
+          })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || data.fallback || !Number.isFinite(data.ndvi)) {
+          ndviSourceMode = 'model';
+          if (btn) btn.setAttribute('aria-pressed', 'false');
+          if (label) label.textContent = 'Uydu NDVI: Model';
+          if (note) note.textContent = data.message || data.error || 'Gerçek uydu NDVI kullanılamadı; model NDVI ile devam ediliyor.';
+          return;
+        }
+        ndviSourceMode = 'real';
+        if (btn) btn.setAttribute('aria-pressed', 'true');
+        if (label) label.textContent = 'Uydu NDVI: Gerçek';
+        latestNdvi = {
+          value: data.ndvi,
+          stress: data.ndvi < 0.35 ? 'high' : (data.ndvi < 0.55 ? 'moderate' : 'low'),
+          source: 'agromonitoring',
+          capturedAt: data.capturedAt || null
+        };
+        const statEl = document.getElementById('statNdvi');
+        if (statEl) statEl.textContent = data.ndvi.toFixed(2);
+        if (typeof renderNdviLayer === 'function') renderNdviLayer();
+        if (note) {
+          note.textContent = `AgroMonitoring gerçek uydu NDVI (${data.capturedAt ? new Date(data.capturedAt).toLocaleDateString('tr-TR') : 'güncel'}).`;
+        }
+      } catch (error) {
+        ndviSourceMode = 'model';
+        if (btn) btn.setAttribute('aria-pressed', 'false');
+        if (label) label.textContent = 'Uydu NDVI: Model';
+        if (note) note.textContent = 'Gerçek uydu NDVI proxy erişilemedi; model NDVI ile devam ediliyor.';
+      }
+    }
+
+    async function sendTelegramAlertProxy(alert) {
+      if (!navigator.onLine || !window.MECMuaAuth?.user) return;
+      try {
+        const session = await window.MECMuaAuth.getSession();
+        if (!session?.access_token) return;
+        const cfg = window.MECMuaAuth.getEdgeFunctionConfig('send-alert');
+        await fetch(cfg.url, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${session.access_token}`,
+            apikey: cfg.apikey,
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({
+            fieldName: activeAssignedField?.field_name || currentRegion || 'MECMua Parseli',
+            alertType: alert.alert_type,
+            severity: alert.severity,
+            message: alert.message
+          })
+        });
+      } catch (error) {
+        console.warn('Telegram alert proxy skipped:', error);
+      }
+    }
   </script>
 </body>
 </html>
