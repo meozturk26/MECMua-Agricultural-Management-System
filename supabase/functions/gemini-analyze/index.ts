@@ -290,7 +290,7 @@ Deno.serve(async (request: Request): Promise<Response> => {
     }
 
     const geminiUrl = new URL(
-      "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent",
+      "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent",
     );
     geminiUrl.searchParams.set("key", geminiApiKey);
     const geminiResponse = await fetch(geminiUrl, {
