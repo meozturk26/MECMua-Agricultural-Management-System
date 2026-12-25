@@ -1,0 +1,620 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#17251d">
+  <title>Admin Paneli | MECMua</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet.draw/1.0.4/leaflet.draw.css">
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet.draw/1.0.4/leaflet.draw.js"></script>
+  <style>
+    :root {
+      color-scheme: dark;
+      font-family: 'DM Sans', sans-serif;
+      --bg: #111a15;
+      --surface: #1b2820;
+      --surface-soft: #223229;
+      --border: #3b5142;
+      --green: #3d6b4f;
+      --gold: #d4af37;
+      --text: #f3f1e9;
+      --muted: #b7c1b8;
+      --danger: #ff9a85;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--text); }
+    a { color: #e8d58a; }
+    button, input, textarea, select { font: inherit; }
+    .topbar { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 18px max(20px, calc((100% - 1120px) / 2)); border-bottom: 1px solid var(--border); background: #17231b; }
+    .brand { color: var(--text); font-size: 19px; font-weight: 800; text-decoration: none; }
+    .top-actions, .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; }
+    main { width: min(1120px, calc(100% - 32px)); margin: 30px auto 60px; }
+    .card { margin: 16px 0; padding: 22px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); box-shadow: 0 8px 26px #0002; }
+    .login-card, .denied-card { max-width: 520px; margin: 10vh auto; }
+    h1, h2, h3, p { margin-top: 0; }
+    h1 { font-size: clamp(24px, 4vw, 34px); }
+    h2 { margin-bottom: 8px; font-size: 21px; }
+    h3 { margin-bottom: 8px; font-size: 16px; }
+    .muted, .status { color: var(--muted); }
+    .status { min-height: 1.4em; margin: 10px 0 0; }
+    .status.error { color: var(--danger); }
+    .status.success { color: #9cddb0; }
+    .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+    label { display: grid; gap: 6px; color: var(--muted); font-size: 13px; font-weight: 600; }
+    input, textarea, select { width: 100%; padding: 11px 12px; border: 1px solid var(--border); border-radius: 9px; background: #121b16; color: var(--text); }
+    textarea { min-height: 120px; resize: vertical; }
+    button, .button { display: inline-flex; min-height: 40px; align-items: center; justify-content: center; padding: 9px 13px; border: 1px solid #64856c; border-radius: 9px; background: var(--green); color: white; font-weight: 700; text-decoration: none; cursor: pointer; }
+    button:hover, .button:hover { filter: brightness(1.12); }
+    button.secondary { border-color: var(--border); background: var(--surface-soft); }
+    button.danger { border-color: #9c5448; background: #713e35; }
+    button:disabled { opacity: .6; cursor: wait; }
+    .section-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+    .field-list, .user-list, .thread-list { display: grid; gap: 12px; margin-top: 14px; }
+    .field-row, .user-row, .thread { padding: 15px; border: 1px solid var(--border); border-radius: 11px; background: var(--surface-soft); }
+    .field-meta { overflow-wrap: anywhere; color: var(--muted); font-size: 13px; line-height: 1.6; }
+    .thread-message { margin: 10px 0; padding: 10px 12px; border-left: 3px solid var(--green); border-radius: 7px; background: #17231b; overflow-wrap: anywhere; white-space: pre-wrap; }
+    .thread-message[data-role="user"] { border-color: var(--gold); }
+    .thread-message time { display: block; margin-top: 5px; color: var(--muted); font-size: 11px; }
+    .thread form { display: grid; gap: 9px; margin-top: 10px; }
+    #adminMap { height: 340px; margin-top: 12px; border: 1px solid var(--border); border-radius: 10px; }
+    .hidden, [hidden] { display: none !important; }
+    @media (max-width: 650px) {
+      .grid { grid-template-columns: 1fr; }
+      .topbar { align-items: flex-start; }
+      main { margin-top: 18px; }
+      .card { padding: 17px; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/">MECMua · Admin Paneli</a>
+    <div class="top-actions">
+      <a class="button secondary" href="/">Ana sayfa</a>
+      <button type="button" class="secondary hidden" id="signOutButton">Çıkış Yap</button>
+    </div>
+  </header>
+  <main>
+    <section class="card login-card" id="authGate">
+      <h1>Yönetici girişi</h1>
+      <p class="muted">Admin paneline devam etmek için MECMua hesabınızla giriş yapın.</p>
+      <form id="loginForm">
+        <label for="loginIdentifier">E-posta veya kullanıcı adı<input id="loginIdentifier" autocomplete="username" required></label>
+        <label for="loginPassword">Şifre<input id="loginPassword" type="password" autocomplete="current-password" required></label>
+        <p class="status" id="loginStatus" role="status" aria-live="polite"></p>
+        <button type="submit" id="loginButton">Giriş Yap</button>
+      </form>
+      <p class="muted" style="margin:18px 0 0">Destek: <a href="mailto:destekmecmua@gmail.com">destekmecmua@gmail.com</a></p>
+    </section>
+
+    <section class="card denied-card hidden" id="accessDenied">
+      <h1>Erişim reddedildi</h1>
+      <p>Bu sayfaya yalnızca yöneticiler erişebilir.</p>
+      <a class="button" href="/">Ana sayfaya dön</a>
+    </section>
+
+    <section id="adminApp" class="hidden">
+      <div class="card">
+        <h1>Admin Paneli</h1>
+        <p class="muted" id="adminIdentity"></p>
+        <p class="status" id="pageStatus" role="status" aria-live="polite"></p>
+      </div>
+
+      <section class="card" id="usersSection">
+        <div class="section-heading">
+          <div><h2>Kullanıcılar</h2><p class="muted">Kayıtlı hesaplar ve arazi atamaları.</p></div>
+          <button type="button" class="secondary" id="refreshButton">Yenile</button>
+        </div>
+        <div class="user-list" id="userList"></div>
+      </section>
+
+      <section class="card" id="fieldsSection">
+        <h2>Arazi atama ve parsel yönetimi</h2>
+        <p class="muted">Koordinat girin; parsel sınırını GeoJSON veya KML dosyasıyla ekleyin.</p>
+        <form id="assignmentForm">
+          <div class="grid">
+            <label for="fieldUser">Kullanıcı<select id="fieldUser" required></select></label>
+            <label for="fieldName">Tarla adı<input id="fieldName" maxlength="120" required></label>
+            <label for="fieldLatitude">Enlem (Latitude)<input id="fieldLatitude" type="number" min="35.8" max="42.2" step="any" required></label>
+            <label for="fieldLongitude">Boylam (Longitude)<input id="fieldLongitude" type="number" min="25.6" max="44.9" step="any" required></label>
+            <label for="parcelFile">GeoJSON / KML parsel dosyası<input id="parcelFile" type="file" accept=".geojson,.json,.kml,application/geo+json,application/json,application/vnd.google-earth.kml+xml"></label>
+            <label for="cadastreIl">İl<input id="cadastreIl" maxlength="100"></label>
+            <label for="cadastreIlce">İlçe<input id="cadastreIlce" maxlength="100"></label>
+            <label for="cadastreMahalle">Mahalle / köy<input id="cadastreMahalle" maxlength="120"></label>
+            <label for="cadastreAda">Ada no<input id="cadastreAda" maxlength="40"></label>
+            <label for="cadastreParsel">Parsel no<input id="cadastreParsel" maxlength="40"></label>
+          </div>
+          <div class="actions" style="margin-top:14px">
+            <button type="button" id="drawParcelButton">Parsel sınırını çiz</button>
+            <button type="button" class="secondary" id="clearParcelButton">Parsel çizimini temizle</button>
+            <button type="button" class="secondary" id="fillCoordinatesButton">Haritadan seçilen koordinatı doldur</button>
+          </div>
+          <div id="adminMap" role="application" aria-label="Parsel ve koordinat haritası"></div>
+          <label for="parcelGeojson" style="margin-top:12px">Parsel GeoJSON (isteğe bağlı)<textarea id="parcelGeojson" placeholder='{"type":"Feature","geometry":...,"properties":{}}'></textarea></label>
+          <div class="actions" style="margin-top:12px"><button type="submit" id="assignButton">Kullanıcıya arazi ata</button></div>
+        </form>
+        <p class="status" id="assignmentStatus" role="status" aria-live="polite"></p>
+        <div class="section-heading" style="margin-top:24px"><h3>Atanmış araziler</h3></div>
+        <div class="field-list" id="fieldList"></div>
+      </section>
+
+      <section class="card" id="cameraSection">
+        <h2>Kamera düzenleme</h2>
+        <p class="muted" id="cameraFieldName">Bir arazinin kamera düzenlemesini açın.</p>
+        <form id="cameraForm">
+          <label for="cameraJson">Kamera listesi (JSON dizisi)<textarea id="cameraJson" spellcheck="false" required>[]</textarea></label>
+          <div class="actions" style="margin-top:12px"><button type="submit" id="saveCamerasButton">Kameraları kaydet</button></div>
+        </form>
+        <p class="status" id="cameraStatus" role="status" aria-live="polite"></p>
+      </section>
+
+      <section class="card" id="supportSection">
+        <div class="section-heading">
+          <div><h2>Destek Mesajları</h2><p class="muted">Kullanıcı mesajlarını yanıtlayın ve okundu olarak işaretleyin.</p></div>
+          <button type="button" class="secondary" id="refreshSupportButton">Yenile</button>
+        </div>
+        <div class="thread-list" id="adminMessages"></div>
+      </section>
+    </section>
+  </main>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="auth-service.js"></script>
+  <script>
+    (() => {
+      const $ = id => document.getElementById(id);
+      let profiles = [];
+      let fields = [];
+      let cameraField = null;
+      let adminMap = null;
+      let parcelLayer = null;
+      let parcelDrawHandler = null;
+      let lastMapCoordinates = null;
+      let accessRequest = 0;
+      let currentAdminId = null;
+
+      function setStatus(id, message, kind = '') {
+        const status = $(id);
+        status.textContent = message;
+        status.className = `status${kind ? ` ${kind}` : ''}`;
+      }
+
+      function makeElement(tag, className, text) {
+        const element = document.createElement(tag);
+        if (className) element.className = className;
+        if (text !== undefined) element.textContent = text;
+        return element;
+      }
+
+      async function loadAdminData() {
+        setStatus('pageStatus', 'Yönetici verileri yükleniyor…');
+        try {
+          const [nextProfiles, nextFields] = await Promise.all([
+            window.MECMuaAuth.listProfiles(),
+            window.MECMuaAuth.listAllFields()
+          ]);
+          if (window.MECMuaAuth.user?.id !== currentAdminId) return;
+          profiles = nextProfiles;
+          fields = nextFields;
+          renderProfiles();
+          renderFields();
+          setStatus('pageStatus', '');
+          await loadSupportMessages();
+        } catch (error) {
+          console.error('Could not load admin data:', error);
+          setStatus('pageStatus', error.message || String(error), 'error');
+        }
+      }
+
+      function renderProfiles() {
+        const select = $('fieldUser');
+        const selectedId = select.value;
+        select.replaceChildren();
+        if (!profiles.length) {
+          const empty = makeElement('option', '', 'Kayıtlı kullanıcı bulunamadı');
+          empty.value = '';
+          select.append(empty);
+        }
+        for (const profile of profiles) {
+          const option = makeElement('option', '', `${profile.username || '—'} · ${profile.email || profile.id}`);
+          option.value = profile.id;
+          select.append(option);
+        }
+        if (profiles.some(profile => profile.id === selectedId)) select.value = selectedId;
+
+        const list = $('userList');
+        list.replaceChildren();
+        if (!profiles.length) list.append(makeElement('p', 'muted', 'Kullanıcı bulunamadı.'));
+        for (const profile of profiles) {
+          const row = makeElement('article', 'user-row');
+          row.append(
+            makeElement('strong', '', profile.username || profile.email || profile.id),
+            makeElement('div', 'field-meta', profile.email || profile.id)
+          );
+          list.append(row);
+        }
+      }
+
+      function renderFields() {
+        const list = $('fieldList');
+        list.replaceChildren();
+        if (!fields.length) {
+          list.append(makeElement('p', 'muted', 'Henüz arazi atanmamış.'));
+          return;
+        }
+        const profilesById = new Map(profiles.map(profile => [profile.id, profile]));
+        for (const field of fields) {
+          const row = makeElement('article', 'field-row');
+          const heading = makeElement('h3', '', field.field_name || 'İsimsiz arazi');
+          const owner = profilesById.get(field.user_id);
+          const metadata = makeElement('div', 'field-meta',
+            `${owner?.email || field.user_id} · ${Number(field.latitude)}, ${Number(field.longitude)}`);
+          const properties = field.geojson_data?.properties || {};
+          const cadastre = ['il', 'ilce', 'mahalle', 'ada_no', 'parsel_no']
+            .filter(key => properties[key])
+            .map(key => `${key}: ${properties[key]}`)
+            .join(' · ');
+          row.append(heading, metadata);
+          if (cadastre) row.append(makeElement('div', 'field-meta', cadastre));
+          const actions = makeElement('div', 'actions');
+          const cameraButton = makeElement('button', 'secondary', 'Kameraları düzenle');
+          cameraButton.type = 'button';
+          cameraButton.addEventListener('click', () => {
+            cameraField = field;
+            $('cameraFieldName').textContent = `${field.field_name} · ${owner?.email || field.user_id}`;
+            $('cameraJson').value = JSON.stringify(Array.isArray(field.cameras) ? field.cameras : [], null, 2);
+            setStatus('cameraStatus', '');
+            $('cameraSection').scrollIntoView({ behavior: 'smooth', block: 'start' });
+          });
+          const deleteButton = makeElement('button', 'danger', 'Parseli sil');
+          deleteButton.type = 'button';
+          deleteButton.addEventListener('click', () => deleteAssignedField(field));
+          actions.append(cameraButton, deleteButton);
+          row.append(actions);
+          list.append(row);
+        }
+      }
+
+      async function deleteAssignedField(field) {
+        if (!window.confirm(`"${field.field_name}" arazisi silinsin mi?`)) return;
+        try {
+          await window.MECMuaAuth.deleteField(field.id);
+          setStatus('assignmentStatus', 'Arazi silindi.', 'success');
+          await loadAdminData();
+        } catch (error) {
+          console.error('Could not delete assigned field:', error);
+          setStatus('assignmentStatus', error.message || String(error), 'error');
+        }
+      }
+
+      function kmlToGeojson(markup) {
+        const xml = new DOMParser().parseFromString(markup, 'application/xml');
+        if (xml.querySelector('parsererror')) throw new Error('KML dosyası okunamadı.');
+        const polygon = xml.querySelector('Polygon');
+        if (!polygon) throw new Error('KML içinde poligon bulunamadı.');
+        const rings = [...polygon.querySelectorAll('LinearRing coordinates')].map(node =>
+          node.textContent.trim().split(/\s+/).map(point => {
+            const [longitude, latitude] = point.split(',').map(Number);
+            if (!Number.isFinite(longitude) || !Number.isFinite(latitude)) {
+              throw new Error('KML koordinatları geçersiz.');
+            }
+            return [longitude, latitude];
+          })
+        );
+        if (!rings.length || rings[0].length < 4) throw new Error('Parsel poligonu geçersiz.');
+        return { type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: rings } };
+      }
+
+      function setParcelGeometry(geometry, fit = true) {
+        if (!adminMap || !window.L) throw new Error('Harita yüklenemedi.');
+        if (parcelLayer) adminMap.removeLayer(parcelLayer);
+        parcelLayer = window.L.geoJSON(geometry, {
+          style: { color: '#d4af37', weight: 3, fillColor: '#3d6b4f', fillOpacity: 0.25 }
+        });
+        const bounds = parcelLayer.getBounds();
+        if (!bounds.isValid()) {
+          parcelLayer = null;
+          throw new Error('Parsel GeoJSON içinde geçerli bir geometri bulunamadı.');
+        }
+        parcelLayer.addTo(adminMap);
+        if (fit) adminMap.fitBounds(bounds, { maxZoom: 17 });
+        const center = bounds.getCenter();
+        $('fieldLatitude').value = center.lat.toFixed(6);
+        $('fieldLongitude').value = center.lng.toFixed(6);
+      }
+
+      function initializeAdminMap() {
+        if (adminMap || !window.L) return;
+        adminMap = window.L.map('adminMap').setView([39.2, 34.8], 6);
+        window.L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+          maxZoom: 19,
+          attribution: '&copy; OpenStreetMap contributors'
+        }).addTo(adminMap);
+        adminMap.on('click', event => {
+          lastMapCoordinates = event.latlng;
+          setStatus('assignmentStatus',
+            `Seçilen koordinat: ${event.latlng.lat.toFixed(6)}, ${event.latlng.lng.toFixed(6)}`);
+        });
+        adminMap.on(window.L.Draw?.Event?.CREATED || 'draw:created', event => {
+          parcelDrawHandler?.disable();
+          parcelDrawHandler = null;
+          const feature = event.layer.toGeoJSON();
+          $('parcelGeojson').value = JSON.stringify(feature, null, 2);
+          setParcelGeometry(feature, false);
+          lastMapCoordinates = adminMap.getCenter();
+          setStatus('assignmentStatus', 'Parsel çizildi ve GeoJSON kaydedildi.', 'success');
+        });
+      }
+
+      $('drawParcelButton').addEventListener('click', () => {
+        if (!adminMap || !window.L?.Draw?.Polygon) {
+          setStatus('assignmentStatus', 'Parsel çizim aracı yüklenemedi.', 'error');
+          return;
+        }
+        if (parcelDrawHandler) parcelDrawHandler.disable();
+        if (parcelLayer) {
+          adminMap.removeLayer(parcelLayer);
+          parcelLayer = null;
+        }
+        parcelDrawHandler = new window.L.Draw.Polygon(adminMap, {
+          allowIntersection: false,
+          showArea: true,
+          shapeOptions: {
+            color: '#d4af37',
+            weight: 3,
+            fillColor: '#3d6b4f',
+            fillOpacity: 0.25
+          }
+        });
+        parcelDrawHandler.enable();
+      });
+
+      $('clearParcelButton').addEventListener('click', () => {
+        parcelDrawHandler?.disable();
+        parcelDrawHandler = null;
+        if (parcelLayer && adminMap) adminMap.removeLayer(parcelLayer);
+        parcelLayer = null;
+        $('parcelGeojson').value = '';
+        setStatus('assignmentStatus', 'Parsel çizimi temizlendi.');
+      });
+
+      $('fillCoordinatesButton').addEventListener('click', () => {
+        if (!lastMapCoordinates) {
+          setStatus('assignmentStatus', 'Önce haritada bir nokta seçin.', 'error');
+          return;
+        }
+        $('fieldLatitude').value = lastMapCoordinates.lat.toFixed(6);
+        $('fieldLongitude').value = lastMapCoordinates.lng.toFixed(6);
+        setStatus('assignmentStatus', 'Koordinatlar forma aktarıldı.', 'success');
+      });
+
+      $('parcelFile').addEventListener('change', async event => {
+        const file = event.target.files?.[0];
+        if (!file) return;
+        try {
+          const contents = await file.text();
+          const geometry = /\.kml$/i.test(file.name)
+            ? kmlToGeojson(contents)
+            : JSON.parse(contents);
+          $('parcelGeojson').value = JSON.stringify(geometry, null, 2);
+          setParcelGeometry(geometry);
+          setStatus('assignmentStatus', `Parsel yüklendi: ${file.name}`, 'success');
+        } catch (error) {
+          console.error('Could not read parcel file:', error);
+          setStatus('assignmentStatus', error.message || String(error), 'error');
+        } finally {
+          event.target.value = '';
+        }
+      });
+
+      $('assignmentForm').addEventListener('submit', async event => {
+        event.preventDefault();
+        const button = $('assignButton');
+        button.disabled = true;
+        try {
+          let geojsonData = null;
+          const rawGeojson = $('parcelGeojson').value.trim();
+          if (rawGeojson) {
+            geojsonData = JSON.parse(rawGeojson);
+            if (!geojsonData || typeof geojsonData !== 'object' || Array.isArray(geojsonData)) {
+              throw new Error('Parsel GeoJSON nesne olmalıdır.');
+            }
+            geojsonData.properties = {
+              ...(geojsonData.properties && typeof geojsonData.properties === 'object'
+                ? geojsonData.properties
+                : {}),
+              il: $('cadastreIl').value.trim(),
+              ilce: $('cadastreIlce').value.trim(),
+              mahalle: $('cadastreMahalle').value.trim(),
+              ada_no: $('cadastreAda').value.trim(),
+              parsel_no: $('cadastreParsel').value.trim()
+            };
+            if (adminMap) setParcelGeometry(geojsonData, false);
+          }
+          await window.MECMuaAuth.assignField({
+            user_id: $('fieldUser').value,
+            field_name: $('fieldName').value.trim(),
+            latitude: Number($('fieldLatitude').value),
+            longitude: Number($('fieldLongitude').value),
+            geojson_data: geojsonData,
+            rotation_plan: null
+          });
+          $('assignmentForm').reset();
+          setStatus('assignmentStatus', 'Arazi kullanıcıya atandı.', 'success');
+          await loadAdminData();
+        } catch (error) {
+          console.error('Could not assign field:', error);
+          setStatus('assignmentStatus', error.message || String(error), 'error');
+        } finally {
+          button.disabled = false;
+        }
+      });
+
+      $('cameraForm').addEventListener('submit', async event => {
+        event.preventDefault();
+        if (!cameraField) {
+          setStatus('cameraStatus', 'Önce bir arazi seçin.', 'error');
+          return;
+        }
+        const button = $('saveCamerasButton');
+        button.disabled = true;
+        try {
+          const cameras = JSON.parse($('cameraJson').value);
+          if (!Array.isArray(cameras)) throw new Error('Kamera listesi JSON dizisi olmalıdır.');
+          await window.MECMuaAuth.updateFieldCameras(cameraField.id, cameras);
+          cameraField.cameras = cameras;
+          setStatus('cameraStatus', 'Kamera listesi güncellendi.', 'success');
+          await loadAdminData();
+        } catch (error) {
+          console.error('Could not update field cameras:', error);
+          setStatus('cameraStatus', error.message || String(error), 'error');
+        } finally {
+          button.disabled = false;
+        }
+      });
+
+      async function loadSupportMessages() {
+        const container = $('adminMessages');
+        try {
+          const messages = await window.MECMuaAuth.listAdminMessages();
+          const threads = new Map();
+          for (const message of messages) {
+            if (!threads.has(message.user_id)) threads.set(message.user_id, []);
+            threads.get(message.user_id).push(message);
+          }
+          container.replaceChildren();
+          if (!threads.size) {
+            container.append(makeElement('p', 'muted', 'Henüz destek mesajı alınmadı.'));
+            return;
+          }
+          const profileById = new Map(profiles.map(profile => [profile.id, profile]));
+          for (const [userId, threadMessages] of threads) {
+            const thread = makeElement('article', 'thread');
+            const identity = profileById.get(userId);
+            thread.append(makeElement('h3', '', identity?.email || identity?.username || userId));
+            const unread = threadMessages.some(message =>
+              message.sender_role === 'user' && !message.is_read
+            );
+            const readButton = makeElement('button', 'secondary', unread ? 'Okundu işaretle' : 'Okundu');
+            readButton.type = 'button';
+            readButton.disabled = !unread;
+            readButton.addEventListener('click', async () => {
+              readButton.disabled = true;
+              try {
+                await window.MECMuaAuth.markAdminMessagesRead(userId);
+                await loadSupportMessages();
+              } catch (error) {
+                console.error('Could not mark messages as read:', error);
+                setStatus('pageStatus', error.message || String(error), 'error');
+                readButton.disabled = false;
+              }
+            });
+            thread.append(readButton);
+            for (const message of threadMessages) {
+              const bubble = makeElement('div', 'thread-message', message.message);
+              bubble.dataset.role = message.sender_role;
+              const time = makeElement('time', '', new Date(message.created_at).toLocaleString());
+              time.dateTime = message.created_at;
+              bubble.append(time);
+              thread.append(bubble);
+            }
+            const replyForm = makeElement('form');
+            const reply = document.createElement('textarea');
+            reply.maxLength = 4000;
+            reply.required = true;
+            reply.setAttribute('aria-label', 'Kullanıcıya yanıt');
+            const send = makeElement('button', '', 'Yanıt gönder');
+            send.type = 'submit';
+            replyForm.append(reply, send);
+            replyForm.addEventListener('submit', async event => {
+              event.preventDefault();
+              send.disabled = true;
+              try {
+                await window.MECMuaAuth.sendAdminReply(userId, reply.value);
+                await loadSupportMessages();
+              } catch (error) {
+                console.error('Could not send admin reply:', error);
+                setStatus('pageStatus', error.message || String(error), 'error');
+                send.disabled = false;
+              }
+            });
+            thread.append(replyForm);
+            container.append(thread);
+          }
+        } catch (error) {
+          console.error('Could not load admin support messages:', error);
+          setStatus('pageStatus', error.message || String(error), 'error');
+        }
+      }
+
+      $('refreshButton').addEventListener('click', loadAdminData);
+      $('refreshSupportButton').addEventListener('click', loadSupportMessages);
+      $('signOutButton').addEventListener('click', async () => {
+        try {
+          await window.MECMuaAuth.signOut();
+        } catch (error) {
+          console.error('Could not sign out:', error);
+          setStatus('pageStatus', error.message || String(error), 'error');
+        }
+      });
+      $('loginForm').addEventListener('submit', async event => {
+        event.preventDefault();
+        const button = $('loginButton');
+        button.disabled = true;
+        setStatus('loginStatus', '');
+        try {
+          await window.MECMuaAuth.signIn($('loginIdentifier').value, $('loginPassword').value);
+        } catch (error) {
+          console.error('Admin page sign-in failed:', error);
+          setStatus('loginStatus', error.message || String(error), 'error');
+        } finally {
+          button.disabled = false;
+        }
+      });
+
+      async function resolveAccess(user) {
+        const request = ++accessRequest;
+        $('authGate').classList.toggle('hidden', Boolean(user));
+        $('accessDenied').classList.add('hidden');
+        $('adminApp').classList.add('hidden');
+        $('signOutButton').classList.toggle('hidden', !user);
+        if (!user) {
+          currentAdminId = null;
+          return;
+        }
+        try {
+          const allowed = await window.MECMuaAuth.isAdmin(user.id);
+          if (request !== accessRequest || window.MECMuaAuth.user?.id !== user.id) return;
+          if (!allowed) {
+            currentAdminId = null;
+            $('accessDenied').classList.remove('hidden');
+            return;
+          }
+          currentAdminId = user.id;
+          $('adminIdentity').textContent = user.email || user.id;
+          $('adminApp').classList.remove('hidden');
+          initializeAdminMap();
+          window.requestAnimationFrame(() => adminMap?.invalidateSize());
+          await loadAdminData();
+        } catch (error) {
+          if (request !== accessRequest) return;
+          console.error('Could not verify admin access:', error);
+          currentAdminId = null;
+          $('authGate').classList.remove('hidden');
+          setStatus('loginStatus', error.message || String(error), 'error');
+        }
+      }
+
+      window.addEventListener('mecmua-auth-state', event => resolveAccess(event.detail.user));
+      window.MECMuaAuth.getSession().then(session => {
+        if (!accessRequest) resolveAccess(session?.user || null);
+      }).catch(error => {
+        console.error('Could not restore the admin page session:', error);
+        setStatus('loginStatus', error.message || String(error), 'error');
+      });
+    })();
+  </script>
+</body>
+</html>

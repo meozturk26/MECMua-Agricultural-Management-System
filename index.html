@@ -381,6 +381,7 @@
       color: #FFFFFF;
       font: 700 12px 'DM Sans', sans-serif;
       cursor: pointer;
+      text-decoration: none;
     }
 
     .btn-admin-nav:hover { background: var(--earth-mid); }
@@ -2908,6 +2909,24 @@
       font-size: 10px;
     }
 
+    .admin-support-messages,
+    .support-chat-thread {
+      display: grid;
+      gap: 12px;
+    }
+
+    .support-chat-thread {
+      padding: 14px;
+      border: 1px solid var(--border-sketch);
+      border-radius: 12px;
+      background: var(--surface-card);
+    }
+
+    .support-chat-thread h3 {
+      margin: 0;
+      overflow-wrap: anywhere;
+    }
+
     .support-chat-form {
       display: grid;
       gap: 9px;
@@ -3704,10 +3723,10 @@
               </button>
               <div class="saved-fields-menu hidden" id="assignedFieldsMenu" role="menu"></div>
             </div>
-            <button type="button" class="btn-admin-nav hidden" id="adminPanelButton" aria-expanded="false" onclick="toggleAdminPanel()">
+            <a class="btn-admin-nav hidden" id="adminPanelLink" href="/admin">
               <i data-lucide="shield-check" style="width:15px;height:15px;"></i>
-              <span id="adminPanelButtonLabel">Admin Arazi Atama Paneli</span>
-            </button>
+              <span id="adminPanelLinkLabel">Admin Paneli</span>
+            </a>
             <button type="button" class="btn-auth-secondary" id="authSignOutButton" onclick="signOutUser()">Çıkış Yap</button>
             <span class="auth-status" id="authStatus" role="status" aria-live="polite"></span>
           </div>
@@ -3747,87 +3766,6 @@
   </div>
 
   <main class="container main-content">
-
-    <section class="card card-padded admin-panel hidden" id="adminPanel">
-      <div class="admin-panel-header">
-        <div>
-          <h2 class="section-title">
-            <i data-lucide="shield-check" style="width:20px;height:20px;color:#3D6B4F;"></i>
-            <span id="adminPanelTitle">Admin Arazi Atama Paneli</span>
-          </h2>
-          <p class="section-sub" id="adminPanelDescription">Kayıtlı kullanıcılara tarla koordinatı atayın.</p>
-        </div>
-        <button type="button" class="btn-reset" id="adminPanelClose" aria-label="Kapat" onclick="toggleAdminPanel(false)">×</button>
-      </div>
-
-      <form class="admin-assignment-form" id="adminAssignmentForm" onsubmit="assignFieldToUser(event)">
-        <div class="admin-field-grid">
-          <label class="admin-field" for="adminUserSelect">
-            <span id="adminUserLabel">Kullanıcı</span>
-            <select class="form-control" id="adminUserSelect" required></select>
-          </label>
-          <label class="admin-field" for="adminFieldName">
-            <span id="adminFieldNameLabel">Tarla adı</span>
-            <input class="form-control" id="adminFieldName" type="text" maxlength="120" required>
-          </label>
-        </div>
-        <div class="admin-tkgm-upload">
-          <input id="tkgmParcelFile" type="file" accept=".geojson,.json,.kml,application/geo+json,application/json,application/vnd.google-earth.kml+xml" onchange="importTkgmParcelFile(event)">
-          <label class="btn-coordinate" id="tkgmUploadLabel" for="tkgmParcelFile">TKGM Parsel Dosyası Yükle (.geojson / .json / .kml)</label>
-          <span class="admin-tkgm-status" id="tkgmUploadStatus" role="status" aria-live="polite"></span>
-        </div>
-        <div class="admin-cadastre-grid">
-          <label class="admin-field" for="adminIl">
-            <span id="adminIlLabel">İl</span>
-            <input class="form-control" id="adminIl" type="text" maxlength="100">
-          </label>
-          <label class="admin-field" for="adminIlce">
-            <span id="adminIlceLabel">İlçe</span>
-            <input class="form-control" id="adminIlce" type="text" maxlength="100">
-          </label>
-          <label class="admin-field" for="adminMahalle">
-            <span id="adminMahalleLabel">Mahalle/Köy</span>
-            <input class="form-control" id="adminMahalle" type="text" maxlength="120">
-          </label>
-          <label class="admin-field" for="adminAdaNo">
-            <span id="adminAdaNoLabel">Ada No</span>
-            <input class="form-control" id="adminAdaNo" type="text" maxlength="40">
-          </label>
-          <label class="admin-field" for="adminParselNo">
-            <span id="adminParselNoLabel">Parsel No</span>
-            <input class="form-control" id="adminParselNo" type="text" maxlength="40">
-          </label>
-        </div>
-        <div class="admin-field-grid">
-          <label class="admin-field" for="adminLatitude">
-            <span id="adminLatitudeLabel">Enlem (Latitude)</span>
-            <input class="form-control" id="adminLatitude" type="number" min="35.8" max="42.2" step="any" required>
-          </label>
-          <label class="admin-field" for="adminLongitude">
-            <span id="adminLongitudeLabel">Boylam (Longitude)</span>
-            <input class="form-control" id="adminLongitude" type="number" min="25.6" max="44.9" step="any" required>
-          </label>
-        </div>
-        <div class="admin-parcel-tools">
-          <button type="button" class="btn-coordinate" id="drawParcelButton" onclick="activateParcelDrawing()">Parsel Sınırını Çiz (Poligon)</button>
-          <button type="button" class="btn-reset" id="clearParcelButton" onclick="clearAdminParcel()">Çizimi Temizle</button>
-          <span class="admin-parcel-area" id="adminParcelArea" role="status" aria-live="polite">Alan için haritada parsel sınırını çizin.</span>
-        </div>
-        <div class="admin-coordinate-actions">
-          <button type="button" class="btn-coordinate" id="fillAdminCoordinates" onclick="fillAdminCoordinatesFromMap()">Haritadan Seçilen Koordinatı Doldur</button>
-        </div>
-        <div class="admin-form-actions">
-          <button type="submit" class="btn-coordinate" id="assignFieldButton">Kullanıcıya Arazi Ata</button>
-          <span class="admin-panel-message" id="adminAssignmentMessage" role="status" aria-live="polite"></span>
-        </div>
-      </form>
-
-      <div class="admin-section-header">
-        <h3 class="section-title" id="adminAssignmentsTitle">Atanmış Araziler</h3>
-        <button type="button" class="btn-auth-secondary" id="refreshAdminAssignments" onclick="refreshAdminPanelData()">Yenile</button>
-      </div>
-      <div class="admin-assignment-list" id="adminAssignmentsList" aria-live="polite"></div>
-    </section>
 
     <section class="stats-grid">
       <div class="card stat-card">
@@ -4410,7 +4348,6 @@
       const statsGrid = main.querySelector('.stats-grid');
       const automationGrid = main.querySelector('.two-col-grid');
       const rotationSection = main.querySelector('#rotationCards').closest('section');
-      const adminPanel = document.getElementById('adminPanel');
       const aiNoteBox = profileCard.querySelector('.ai-note-box');
       const cameraButton = profileCard.querySelector('#openCameraModalButton');
       const syncBadge = document.getElementById('duoSyncBadge');
@@ -4418,7 +4355,7 @@
 
       if (
         !main || !mapProfileGrid || !mapCard || !profileCard || !statsGrid ||
-        !automationGrid || !rotationSection || !adminPanel || !aiNoteBox ||
+        !automationGrid || !rotationSection || !aiNoteBox ||
         !cameraButton || !syncBadge || !authControls
       ) {
         throw new Error('Workspace tab content could not be initialized.');
@@ -4453,6 +4390,10 @@
         <button type="button" class="workspace-tab" id="workspaceTabSettings" role="tab" aria-controls="workspacePanelSettings" aria-selected="false" tabindex="-1" data-workspace-tab="settings">
           <svg data-mecmua-icon="sync"></svg>
           <span data-tr="Ayarlar" data-en="Settings">Ayarlar</span>
+        </button>
+        <button type="button" class="workspace-tab" id="workspaceTabSupport" role="tab" aria-controls="workspacePanelSupport" aria-selected="false" tabindex="-1" data-workspace-tab="support">
+          <svg data-mecmua-icon="wind"></svg>
+          <span data-tr="Destek" data-en="Support">Destek</span>
         </button>
       `;
       const navigationBackdrop = document.createElement('button');
@@ -4521,7 +4462,7 @@
         }
       });
 
-      const panelNames = ['map', 'telemetry', 'ai', 'finance', 'settings'];
+      const panelNames = ['map', 'telemetry', 'ai', 'finance', 'settings', 'support'];
       const panels = Object.fromEntries(panelNames.map(name => {
         const panel = document.createElement('section');
         panel.id = `workspacePanel${name[0].toUpperCase()}${name.slice(1)}`;
@@ -4547,20 +4488,24 @@
           <strong data-tr="Cihaz bilgisi" data-en="Device information">Cihaz bilgisi</strong>
           <span id="workspaceDeviceInfo" aria-live="polite"></span>
         </div>
-        <section class="card card-padded support-chat-card" aria-labelledby="supportChatTitle">
-          <div class="workspace-settings-title">
-            <svg data-mecmua-icon="sync"></svg>
-            <span data-tr="Destek mesajları" data-en="Support messages" id="supportChatTitle">Destek mesajları</span>
-            <button type="button" class="btn-auth-secondary" id="supportChatRefresh" data-tr="Yenile" data-en="Refresh">Yenile</button>
-          </div>
-          <p class="ai-analysis-status" id="supportChatStatus" role="status" aria-live="polite"></p>
-          <div class="support-chat-messages" id="supportChatMessages" role="log" aria-live="polite"></div>
-          <form class="support-chat-form" id="supportChatForm">
-            <label for="supportChatInput" data-tr="Mesajınız" data-en="Your message">Mesajınız</label>
-            <textarea id="supportChatInput" maxlength="4000" required></textarea>
-            <button type="submit" class="btn-coordinate" id="supportChatSend" data-tr="Yöneticiye gönder" data-en="Send to admin">Yöneticiye gönder</button>
-          </form>
-        </section>
+      `;
+      const supportCard = document.createElement('section');
+      supportCard.className = 'card card-padded support-chat-card';
+      supportCard.setAttribute('aria-labelledby', 'supportChatTitle');
+      supportCard.innerHTML = `
+        <div class="workspace-settings-title">
+          <svg data-mecmua-icon="wind"></svg>
+          <span data-tr="Destek mesajları" data-en="Support messages" id="supportChatTitle">Destek mesajları</span>
+          <button type="button" class="btn-auth-secondary" id="supportChatRefresh" data-tr="Yenile" data-en="Refresh">Yenile</button>
+        </div>
+        <p class="ai-analysis-status" id="supportChatStatus" role="status" aria-live="polite"></p>
+        <div class="support-chat-messages" id="supportChatMessages" role="log" aria-live="polite"></div>
+        <form class="support-chat-form" id="supportChatForm">
+          <label for="supportChatInput" data-tr="Mesajınız" data-en="Your message">Mesajınız</label>
+          <textarea id="supportChatInput" maxlength="4000" required></textarea>
+          <button type="submit" class="btn-coordinate" id="supportChatSend" data-tr="Yöneticiye gönder" data-en="Send to admin">Yöneticiye gönder</button>
+        </form>
+        <section class="admin-support-messages hidden" id="adminSupportMessages" aria-label="Destek mesajları"></section>
       `;
 
       const photoEntry = document.createElement('section');
@@ -4658,15 +4603,17 @@
       panels.ai.append(aiNoteBox, questionCard, photoEntry, diagnosisSection);
       photoEntry.append(cameraButton);
       panels.finance.append(financeSection);
-      panels.settings.append(settingsCard, adminPanel);
+      panels.settings.append(settingsCard);
+      panels.support.append(supportCard);
       settingsCard.querySelector('#workspaceAccountControls').append(syncBadge, authControls);
       mapProfileGrid.remove();
 
-      const supportChatForm = settingsCard.querySelector('#supportChatForm');
-      const supportChatInput = settingsCard.querySelector('#supportChatInput');
-      const supportChatSend = settingsCard.querySelector('#supportChatSend');
-      const supportChatStatus = settingsCard.querySelector('#supportChatStatus');
-      const supportChatMessages = settingsCard.querySelector('#supportChatMessages');
+      const supportChatForm = supportCard.querySelector('#supportChatForm');
+      const supportChatInput = supportCard.querySelector('#supportChatInput');
+      const supportChatSend = supportCard.querySelector('#supportChatSend');
+      const supportChatStatus = supportCard.querySelector('#supportChatStatus');
+      const supportChatMessages = supportCard.querySelector('#supportChatMessages');
+      const adminSupportMessages = supportCard.querySelector('#adminSupportMessages');
 
       function renderSupportMessages(messages) {
         supportChatMessages.replaceChildren();
@@ -4694,6 +4641,96 @@
           supportChatMessages.append(item);
         }
         supportChatMessages.scrollTop = supportChatMessages.scrollHeight;
+      }
+
+      function renderAdminSupportMessages(messages) {
+        adminSupportMessages.replaceChildren();
+        const threads = new Map();
+        for (const message of messages) {
+          if (!threads.has(message.user_id)) threads.set(message.user_id, []);
+          threads.get(message.user_id).push(message);
+        }
+        if (threads.size === 0) {
+          adminSupportMessages.textContent = document.documentElement.lang === 'en'
+            ? 'No support messages have been received.'
+            : 'Henüz destek mesajı alınmadı.';
+          return;
+        }
+
+        for (const [userId, thread] of threads) {
+          const item = document.createElement('article');
+          item.className = 'support-chat-thread';
+          const heading = document.createElement('h3');
+          heading.textContent = `${document.documentElement.lang === 'en' ? 'User' : 'Kullanıcı'} · ${userId}`;
+          item.append(heading);
+          const unread = thread.some(message =>
+            message.sender_role === 'user' && !message.is_read
+          );
+          const readButton = document.createElement('button');
+          readButton.type = 'button';
+          readButton.className = 'btn-auth-secondary';
+          readButton.textContent = document.documentElement.lang === 'en'
+            ? (unread ? 'Mark as read' : 'Read')
+            : (unread ? 'Okundu işaretle' : 'Okundu');
+          readButton.disabled = !unread;
+          readButton.addEventListener('click', async () => {
+            readButton.disabled = true;
+            try {
+              await window.MECMuaAuth.markAdminMessagesRead(userId);
+              await refreshSupportMessages();
+            } catch (error) {
+              console.error('Could not mark support messages as read:', error);
+              supportChatStatus.textContent = error.message || String(error);
+              supportChatStatus.classList.add('error');
+              readButton.disabled = false;
+            }
+          });
+          item.append(readButton);
+          for (const message of thread) {
+            const bubble = document.createElement('div');
+            bubble.className = 'support-chat-message';
+            bubble.dataset.role = message.sender_role;
+            const sender = document.createElement('strong');
+            sender.textContent = message.sender_role === 'admin'
+              ? 'MECMua Yönetimi'
+              : 'Kullanıcı';
+            const content = document.createElement('div');
+            content.textContent = message.message;
+            const time = document.createElement('time');
+            time.dateTime = message.created_at;
+            time.textContent = new Date(message.created_at).toLocaleString();
+            bubble.append(sender, content, time);
+            item.append(bubble);
+          }
+          const replyForm = document.createElement('form');
+          replyForm.className = 'support-chat-form';
+          const replyInput = document.createElement('textarea');
+          replyInput.maxLength = 4000;
+          replyInput.required = true;
+          replyInput.setAttribute('aria-label', document.documentElement.lang === 'en'
+            ? 'Reply to user'
+            : 'Kullanıcıya yanıt');
+          const replyButton = document.createElement('button');
+          replyButton.type = 'submit';
+          replyButton.className = 'btn-coordinate';
+          replyButton.textContent = document.documentElement.lang === 'en' ? 'Send reply' : 'Yanıt gönder';
+          replyForm.append(replyInput, replyButton);
+          replyForm.addEventListener('submit', async event => {
+            event.preventDefault();
+            replyButton.disabled = true;
+            try {
+              await window.MECMuaAuth.sendAdminReply(userId, replyInput.value);
+              await refreshSupportMessages();
+            } catch (error) {
+              console.error('Could not send support reply:', error);
+              supportChatStatus.textContent = error.message || String(error);
+              supportChatStatus.classList.add('error');
+              replyButton.disabled = false;
+            }
+          });
+          item.append(replyForm);
+          adminSupportMessages.append(item);
+        }
       }
 
       function buildSupportMessageMetadata() {
@@ -4734,19 +4771,28 @@
       async function refreshSupportMessages() {
         if (!window.MECMuaAuth?.user) {
           supportChatForm.hidden = true;
+          adminSupportMessages.classList.add('hidden');
+          supportChatMessages.classList.remove('hidden');
           supportChatStatus.textContent = document.documentElement.lang === 'en'
             ? 'Sign in to message the admin team.'
             : 'Yöneticilere mesaj göndermek için giriş yapın.';
           return;
         }
 
-        supportChatForm.hidden = false;
+        supportChatForm.hidden = authUserIsAdmin;
+        supportChatMessages.classList.toggle('hidden', authUserIsAdmin);
+        adminSupportMessages.classList.toggle('hidden', !authUserIsAdmin);
         supportChatStatus.textContent = document.documentElement.lang === 'en'
           ? 'Loading messages…'
           : 'Mesajlar yükleniyor…';
         try {
-          const messages = await window.MECMuaAuth.listMyAdminMessages();
-          renderSupportMessages(messages);
+          if (authUserIsAdmin) {
+            const messages = await window.MECMuaAuth.listAdminMessages();
+            renderAdminSupportMessages(messages);
+          } else {
+            const messages = await window.MECMuaAuth.listMyAdminMessages();
+            renderSupportMessages(messages);
+          }
           supportChatStatus.textContent = '';
           supportChatStatus.classList.remove('error');
         } catch (error) {
@@ -4779,7 +4825,7 @@
         }
       });
 
-      settingsCard.querySelector('#supportChatRefresh').addEventListener('click', refreshSupportMessages);
+      supportCard.querySelector('#supportChatRefresh').addEventListener('click', refreshSupportMessages);
       window.addEventListener('mecmua-auth-state', () => refreshSupportMessages());
       window.setInterval(() => {
         if (!document.hidden && window.MECMuaAuth?.user) {
@@ -5153,7 +5199,7 @@
           invalidLogin: "Kullanıcı adı veya şifre hatalı.",
           signupSuccess: "Kayıt başarılı. E-posta onayı gerekiyorsa gelen kutunuzu kontrol edin.",
           invalidAssignedField: "Atanan tarlanın koordinatları harita sınırlarının dışında.",
-          adminPanel: "Admin Arazi Atama Paneli",
+          adminPanel: "Admin Paneli",
           adminPanelDescription: "Kayıtlı kullanıcılara tarla koordinatı atayın.",
           adminUser: "Kullanıcı",
           adminFieldName: "Tarla adı",
@@ -5455,7 +5501,7 @@
           invalidLogin: "Incorrect username/email or password.",
           signupSuccess: "Sign-up successful. Check your inbox if email confirmation is required.",
           invalidAssignedField: "Assigned field coordinates are outside the map coverage.",
-          adminPanel: "Admin Field Assignment Panel",
+          adminPanel: "Admin Panel",
           adminPanelDescription: "Assign field coordinates to registered users.",
           adminUser: "User",
           adminFieldName: "Field name",
@@ -6003,25 +6049,7 @@
         button.setAttribute('aria-label', t.close);
       });
       document.getElementById('assignedFieldsLabel').textContent = t.assignedFields;
-      document.getElementById('adminPanelButtonLabel').textContent = t.adminPanel;
-      document.getElementById('adminPanelTitle').textContent = t.adminPanel;
-      document.getElementById('adminPanelDescription').textContent = t.adminPanelDescription;
-      document.getElementById('adminUserLabel').textContent = t.adminUser;
-      document.getElementById('adminFieldNameLabel').textContent = t.adminFieldName;
-      document.getElementById('tkgmUploadLabel').textContent = t.tkgmUpload;
-      document.getElementById('adminIlLabel').textContent = t.il;
-      document.getElementById('adminIlceLabel').textContent = t.ilce;
-      document.getElementById('adminMahalleLabel').textContent = t.mahalle;
-      document.getElementById('adminAdaNoLabel').textContent = t.adaNo;
-      document.getElementById('adminParselNoLabel').textContent = t.parselNo;
-      document.getElementById('adminLatitudeLabel').textContent = t.adminLatitude;
-      document.getElementById('adminLongitudeLabel').textContent = t.adminLongitude;
-      document.getElementById('fillAdminCoordinates').textContent = t.fillCoordinates;
-      document.getElementById('assignFieldButton').textContent = t.assignField;
-      document.getElementById('adminAssignmentsTitle').textContent = t.assignments;
-      document.getElementById('refreshAdminAssignments').textContent = t.refresh;
-      document.getElementById('drawParcelButton').textContent = pageText.drawParcel;
-      document.getElementById('clearParcelButton').textContent = pageText.clearParcel;
+      document.getElementById('adminPanelLinkLabel').textContent = t.adminPanel;
       document.getElementById('ndviToggleLabel').textContent =
         ndviLayerEnabled ? pageText.ndviToggleOff : pageText.ndviToggleOn;
       document.getElementById('ndviLegendLow').textContent = pageText.ndviLegendLow;
@@ -6044,8 +6072,6 @@
         false
       );
       renderAssignedFieldsList();
-      renderAdminAssignments();
-      renderAdminParcelArea();
     }
 
     function updateCameraLabels() {
@@ -7975,11 +8001,7 @@
       document.getElementById('authUserArea').classList.toggle('hidden', !signedIn);
       document.getElementById('authUserEmail').textContent = user?.email || '';
       const canUseAdminPanel = signedIn && authUserIsAdmin;
-      document.getElementById('adminPanelButton').classList.toggle('hidden', !canUseAdminPanel);
-      if (!canUseAdminPanel) {
-        document.getElementById('adminPanel').classList.add('hidden');
-        document.getElementById('adminPanelButton').setAttribute('aria-expanded', 'false');
-      }
+      document.getElementById('adminPanelLink').classList.toggle('hidden', !canUseAdminPanel);
       if (!signedIn) {
         document.getElementById('assignedFieldsMenu').classList.add('hidden');
         document.getElementById('assignedFieldsButton').setAttribute('aria-expanded', 'false');
@@ -8171,7 +8193,6 @@
         adminProfiles = profiles;
         adminAssignments = fields;
         renderAdminProfiles();
-        renderAdminAssignments();
         message.textContent = '';
         if (profiles.length === 0) {
           const empty = document.createElement('option');
@@ -8502,7 +8523,6 @@
       try {
         await window.MECMuaAuth.deleteField(field.id);
         adminAssignments = adminAssignments.filter(item => item.id !== field.id);
-        renderAdminAssignments();
         const message = document.getElementById('adminAssignmentMessage');
         message.className = 'admin-panel-message success';
         message.textContent = t.assignmentDeleted;
@@ -8828,7 +8848,6 @@
           : field);
         renderCameraList();
         setCameraStatus(t.cameraDeleted);
-        renderAdminAssignments();
       } catch (error) {
         console.error('Could not delete field camera:', error);
         setCameraStatus(`${t.cameraDeleteError} ${error.message || String(error)}`, true);
@@ -8962,7 +8981,6 @@
         document.getElementById('cameraAddForm').reset();
         setCameraStatus(t.cameraAdded);
         renderCameraList(camera.id);
-        renderAdminAssignments();
       } catch (error) {
         console.error('Could not save field camera:', error);
         setCameraStatus(`${t.cameraAddError} ${error.message || String(error)}`, true);
@@ -10285,8 +10303,6 @@
       document.getElementById('authStatus').textContent = '';
       updateAuthControls(user);
       renderAssignedFieldsList();
-      renderAdminProfiles();
-      renderAdminAssignments();
 
       if (!user) {
         activeAssignedField = null;
@@ -10304,6 +10320,7 @@
         authUserIsAdmin = await window.MECMuaAuth.isAdmin(user.id);
         if (requestId !== authStateRequestId || window.MECMuaAuth.user?.id !== user.id) return;
         updateAuthControls(user);
+        window.refreshMecmuaSupportMessages?.();
         await refreshAssignedFields(user);
         window.dispatchEvent(new CustomEvent('mecmua-field-selected'));
         if (navigator.onLine) syncPendingOfflineChanges();
