@@ -26,6 +26,7 @@
       listProfiles: async () => { throw sdkError; },
       listAllFields: async () => { throw sdkError; },
       assignField: async () => { throw sdkError; },
+      updateFieldCrops: async () => { throw sdkError; },
       updateFieldCameras: async () => { throw sdkError; },
       deleteField: async () => { throw sdkError; },
       listFieldFinances: async () => { throw sdkError; },
@@ -38,6 +39,16 @@
       markFieldAlertRead: async () => { throw sdkError; },
       listFieldTelemetry: async () => { throw sdkError; },
       recordFieldTelemetry: async () => { throw sdkError; },
+      getUsageSummary: async () => { throw sdkError; },
+      listUserPlans: async () => { throw sdkError; },
+      updateUserPlan: async () => { throw sdkError; },
+      listFieldMembers: async () => { throw sdkError; },
+      inviteFieldMember: async () => { throw sdkError; },
+      removeFieldMember: async () => { throw sdkError; },
+      listCarbonEvidence: async () => { throw sdkError; },
+      createCarbonEvidence: async () => { throw sdkError; },
+      listMonthlyAiReports: async () => { throw sdkError; },
+      createMonthlyAiReport: async () => { throw sdkError; },
       createAiChatLog: async () => { throw sdkError; },
       listAiChatLogs: async () => { throw sdkError; },
       listMyAdminMessages: async () => { throw sdkError; },
@@ -221,6 +232,21 @@
     };
   }
 
+  function normalizePlantedCrops(crops) {
+    if (!Array.isArray(crops)) throw new TypeError('Planted crops must be an array.');
+    const seen = new Set();
+    return crops.reduce((normalized, crop) => {
+      if (typeof crop !== 'string') throw new TypeError('Each planted crop must be text.');
+      const value = crop.trim();
+      const key = value.toLocaleLowerCase();
+      if (value && !seen.has(key)) {
+        seen.add(key);
+        normalized.push(value);
+      }
+      return normalized;
+    }, []);
+  }
+
   window.MECMuaAuth = {
     get user() {
       return currentUser;
@@ -376,11 +402,26 @@
     },
     async listAssignedFields() {
       if (!currentUser) throw new Error('Sign in to view assigned fields.');
-      return loadRows(`assigned-fields:${currentUser.id}`, client
+      const ownedFields = await loadRows(`assigned-fields:${currentUser.id}`, client
         .from('user_fields')
-        .select('id,user_id,field_name,latitude,longitude,geojson_data,rotation_plan,cameras,created_at')
+        .select('id,user_id,field_name,latitude,longitude,geojson_data,rotation_plan,cameras,planted_crops,created_at')
         .eq('user_id', currentUser.id)
         .order('created_at', { ascending: false }));
+      const memberCacheKey = `member-fields:${currentUser.id}`;
+      let memberFields;
+      if (!navigator.onLine) {
+        memberFields = await cachedRows(memberCacheKey);
+      } else {
+        const { data, error } = await client.rpc('list_my_member_fields');
+        if (error) throw error;
+        memberFields = Array.isArray(data) ? data : [];
+        await cacheRows(memberCacheKey, memberFields);
+      }
+      const uniqueFields = new Map();
+      for (const field of [...ownedFields, ...memberFields]) uniqueFields.set(field.id, field);
+      return [...uniqueFields.values()].sort((left, right) =>
+        String(right.created_at || '').localeCompare(String(left.created_at || ''))
+      );
     },
     async listFieldLogs(fieldId) {
       if (!currentUser) throw new Error('Sign in to view field logs.');
@@ -468,7 +509,7 @@
       await requireAdmin();
       const { data, error } = await client
         .from('user_fields')
-        .select('id,user_id,field_name,latitude,longitude,geojson_data,rotation_plan,cameras,created_at')
+        .select('id,user_id,field_name,latitude,longitude,geojson_data,rotation_plan,cameras,planted_crops,created_at')
         .order('created_at', { ascending: false });
       if (error) throw error;
       return data;
@@ -484,11 +525,36 @@
           longitude: field.longitude,
           geojson_data: copyFieldGeojson(field.geojson_data),
           rotation_plan: field.rotation_plan ?? null,
-          cameras: field.cameras ?? []
+          cameras: field.cameras ?? [],
+          planted_crops: normalizePlantedCrops(field.planted_crops ?? [])
         })
-        .select('id,field_name,latitude,longitude,geojson_data,rotation_plan,cameras,created_at')
+        .select('id,field_name,latitude,longitude,geojson_data,rotation_plan,cameras,planted_crops,created_at')
         .single();
       if (error) throw error;
+      return data;
+    },
+    async updateFieldCrops(fieldId, crops) {
+      if (!currentUser) throw new Error('Sign in to update planted crops.');
+      if (typeof fieldId !== 'string' || !fieldId) {
+        throw new TypeError('A field is required to update planted crops.');
+      }
+      const userId = currentUser.id;
+      const { data, error } = await client
+        .from('user_fields')
+        .update({ planted_crops: normalizePlantedCrops(crops) })
+        .eq('id', fieldId)
+        .select('id,user_id,planted_crops')
+        .single();
+      if (error) throw error;
+      if (currentUser?.id === userId) {
+        const cacheKey = `assigned-fields:${userId}`;
+        const cachedFields = await cachedRows(cacheKey);
+        if (cachedFields.length) {
+          await cacheRows(cacheKey, cachedFields.map(field => field.id === fieldId
+            ? { ...field, planted_crops: data.planted_crops }
+            : field));
+        }
+      }
       return data;
     },
     async updateFieldCameras(fieldId, cameras) {
@@ -496,6 +562,40 @@
       const { data, error } = await client.rpc('update_field_cameras', {
         p_field_id: fieldId,
         p_cameras: cameras
+      });
+      if (error) throw error;
+      return data;
+    },
+    async listFieldMembers(fieldId) {
+      if (!currentUser) throw new Error('Sign in to view field members.');
+      if (!fieldId) throw new Error('A field is required.');
+      const { data, error } = await client
+        .from('field_members')
+        .select('id,field_id,owner_id,member_user_id,member_email,role,status,created_at')
+        .eq('field_id', fieldId)
+        .order('created_at', { ascending: true });
+      if (error) throw error;
+      return data;
+    },
+    async inviteFieldMember(fieldId, email, role = 'observer') {
+      if (!currentUser) throw new Error('Sign in to invite a field member.');
+      const normalizedEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
+      if (!fieldId || !normalizedEmail || !['manager', 'observer'].includes(role)) {
+        throw new TypeError('A field, valid email, and field role are required.');
+      }
+      const { data, error } = await client.rpc('invite_field_member', {
+        p_field_id: fieldId,
+        p_member_email: normalizedEmail,
+        p_role: role
+      });
+      if (error) throw error;
+      return data;
+    },
+    async removeFieldMember(memberId) {
+      if (!currentUser) throw new Error('Sign in to remove a field member.');
+      if (!memberId) throw new Error('A field member is required.');
+      const { data, error } = await client.rpc('remove_field_member', {
+        p_member_id: memberId
       });
       if (error) throw error;
       return data;
@@ -696,6 +796,59 @@
         .limit(180));
       return mergeQueuedRows(rows, 'field_telemetry', fieldId);
     },
+    async listCarbonEvidence(fieldId) {
+      if (!currentUser) throw new Error('Sign in to view carbon evidence.');
+      if (!fieldId) throw new Error('A field is required.');
+      const { data, error } = await client
+        .from('carbon_evidence_logs')
+        .select('id,field_id,user_id,activity_type,evidence_date,ndti_value,crc_value,source,photo_url,evidence_note,created_at')
+        .eq('field_id', fieldId)
+        .order('evidence_date', { ascending: false })
+        .limit(100);
+      if (error) throw error;
+      return data;
+    },
+    async createCarbonEvidence(entry) {
+      if (!currentUser) throw new Error('Sign in to add carbon evidence.');
+      if (!entry?.field_id ||
+        !['stubble_retention', 'minimum_tillage', 'green_manure'].includes(entry.activity_type) ||
+        !['model', 'satellite'].includes(entry.source || 'model')) {
+        throw new TypeError('A field, activity, and evidence source are required.');
+      }
+      const ndti = entry.ndti_value === '' || entry.ndti_value === undefined
+        ? null
+        : Number(entry.ndti_value);
+      const crc = entry.crc_value === '' || entry.crc_value === undefined
+        ? null
+        : Number(entry.crc_value);
+      if ((ndti !== null && (!Number.isFinite(ndti) || ndti < -1 || ndti > 1)) ||
+        (crc !== null && (!Number.isFinite(crc) || crc < 0 || crc > 100))) {
+        throw new RangeError('NDTI must be -1..1 and CRC must be 0..100.');
+      }
+      const photoUrl = typeof entry.photo_url === 'string' ? entry.photo_url.trim() : '';
+      if (photoUrl && (!/^https:\/\//i.test(photoUrl) || photoUrl.length > 2048)) {
+        throw new TypeError('Evidence photo URL must be an HTTPS address no longer than 2048 characters.');
+      }
+      const { data, error } = await client
+        .from('carbon_evidence_logs')
+        .insert({
+          field_id: entry.field_id,
+          user_id: currentUser.id,
+          activity_type: entry.activity_type,
+          evidence_date: entry.evidence_date || new Date().toISOString().slice(0, 10),
+          ndti_value: ndti,
+          crc_value: crc,
+          source: entry.source || 'model',
+          photo_url: photoUrl || null,
+          evidence_note: typeof entry.evidence_note === 'string'
+            ? entry.evidence_note.trim().slice(0, 2000) || null
+            : null
+        })
+        .select('id,field_id,user_id,activity_type,evidence_date,ndti_value,crc_value,source,photo_url,evidence_note,created_at')
+        .single();
+      if (error) throw error;
+      return data;
+    },
     async recordFieldTelemetry(sample, recordId = createRecordId()) {
       if (!currentUser) throw new Error('Sign in to save telemetry.');
       if (!sample?.field_id || !sample.field_name?.trim()) {
@@ -747,6 +900,77 @@
           response: response.trim()
         })
         .select('id,user_id,user_email,prompt,response,created_at')
+        .single();
+      if (error) throw error;
+      return data;
+    },
+    async getUsageSummary() {
+      if (!currentUser) throw new Error('Sign in to view package usage.');
+      const { data, error } = await client.rpc('get_my_usage_summary');
+      if (error) throw error;
+      return data;
+    },
+    async listUserPlans() {
+      await requireAdmin();
+      const { data, error } = await client
+        .from('user_plans')
+        .select('user_id,plan,daily_ai_message_limit,monthly_report_limit,storage_limit_bytes,max_observers,updated_at')
+        .order('updated_at', { ascending: false });
+      if (error) throw error;
+      return data;
+    },
+    async updateUserPlan(userId, plan) {
+      await requireAdmin();
+      if (!userId || !['free', 'producer', 'advanced'].includes(plan?.plan)) {
+        throw new TypeError('A user and valid plan are required.');
+      }
+      const { data, error } = await client.rpc('admin_update_user_plan', {
+        p_user_id: userId,
+        p_plan: plan.plan,
+        p_daily_limit: Number(plan.daily_ai_message_limit),
+        p_monthly_limit: Number(plan.monthly_report_limit),
+        p_storage_limit_bytes: Number(plan.storage_limit_bytes),
+        p_max_observers: Number(plan.max_observers)
+      });
+      if (error) throw error;
+      return data;
+    },
+    async listMonthlyAiReports(fieldId, limit = 24) {
+      if (!currentUser) throw new Error('Sign in to view monthly reports.');
+      if (!fieldId) throw new Error('A field is required.');
+      const safeLimit = Number.isInteger(limit) ? Math.min(Math.max(limit, 1), 100) : 24;
+      const { data, error } = await client
+        .from('monthly_ai_reports')
+        .select('id,user_id,field_id,field_name,report_month,report_text,source_summary,created_at')
+        .eq('field_id', fieldId)
+        .order('report_month', { ascending: false })
+        .limit(safeLimit);
+      if (error) throw error;
+      return data;
+    },
+    async createMonthlyAiReport(report) {
+      if (!currentUser) throw new Error('Sign in to save a monthly report.');
+      if (!report?.field_id || !report.field_name?.trim() ||
+        typeof report.report_text !== 'string' || !report.report_text.trim() ||
+        report.report_text.length > 100000) {
+        throw new TypeError('A field, field name, and report text are required.');
+      }
+      const summary = report.source_summary ?? {};
+      if (!summary || typeof summary !== 'object' || Array.isArray(summary) ||
+        JSON.stringify(summary).length > 12000) {
+        throw new TypeError('Monthly report source summary must be an object no larger than 12000 characters.');
+      }
+      const { data, error } = await client
+        .from('monthly_ai_reports')
+        .insert({
+          user_id: currentUser.id,
+          field_id: report.field_id,
+          field_name: report.field_name.trim().slice(0, 200),
+          report_month: report.report_month,
+          report_text: report.report_text.trim(),
+          source_summary: summary
+        })
+        .select('id,user_id,field_id,field_name,report_month,report_text,source_summary,created_at')
         .single();
       if (error) throw error;
       return data;

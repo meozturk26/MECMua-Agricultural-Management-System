@@ -61,6 +61,14 @@ The application has no custom backend server. Supabase provides authentication, 
   - Gemini 3.8 Flash photo and daily field analysis run through the authenticated Supabase Edge Function; the Google AI key remains server-side
   - Photo analysis combines the captured field image with available crop, temperature, humidity, and soil moisture context
   - Daily agronomy review uses available soil, NDVI, wind, and water-balance measurements and is included in the printable report
+  - Free, Producer, and Advanced plan limits cover daily AI requests, monthly reports, image storage, and field observers; administrators can edit user limits
+  - Detailed monthly AI reports use saved field notes, readings, finances, and carbon evidence, and are saved for later viewing and PDF export
+- **Seasonal weather and carbon evidence**
+  - 45-day outlook combines Open-Meteo's 16-day forecast with historical date-matched averages; the two data ranges are labeled separately
+  - Carbon evidence records store NDTI/CRC, field practice, notes, and optional photo URLs; non-satellite values are labeled Model / Forecast
+- **Field teams and alerts**
+  - Field owners can invite up to four observers; RLS allows field viewing and note/photo additions while protecting field deletion and finance access
+  - `send-alert` can deliver configured alerts to Telegram, Slack, and WhatsApp Cloud API
 
 - **Drone simulation**
   - Visual representation of drone movements over the field
@@ -99,6 +107,7 @@ The application has no custom backend server. Supabase provides authentication, 
    ```
 
    The browser sends the signed-in Supabase access token to the function; it never receives or stores the Gemini key.
+   Re-run `supabase-rls.sql` when updating the project database. It installs the RLS-protected package, usage, carbon evidence, team membership, and monthly report tables/RPCs. Daily AI and monthly report quota increments are atomic and use the signed-in user's token; no service-role key is needed by the browser or AI function.
 
 ## iOS App (Capacitor)
 
@@ -378,12 +387,14 @@ supabase functions deploy gemini-analyze
 supabase secrets set AGRO_API_KEY="YOUR_AGROMONITORING_API_KEY"
 supabase functions deploy agromonitoring-ndvi
 
-# 3. Telegram Frost & Spraying Alerts
+# 3. Optional Telegram, Slack, and WhatsApp alerts
 supabase secrets set TELEGRAM_BOT_TOKEN="YOUR_TELEGRAM_BOT_TOKEN" TELEGRAM_CHAT_ID="YOUR_TELEGRAM_CHAT_ID"
+supabase secrets set SLACK_WEBHOOK_URL="YOUR_SLACK_WEBHOOK_URL"
+supabase secrets set WHATSAPP_TOKEN="YOUR_WHATSAPP_CLOUD_API_TOKEN" WHATSAPP_PHONE_NUMBER_ID="YOUR_PHONE_NUMBER_ID" WHATSAPP_TO="YOUR_RECIPIENT_NUMBER"
 supabase functions deploy send-alert
 ```
 
-If `AGRO_API_KEY` is not set, the map automatically stays on the modeled NDVI layer. If `TELEGRAM_BOT_TOKEN` or `TELEGRAM_CHAT_ID` is not set, browser `Notification` API alerts continue to work without sending Telegram messages.
+`SLACK_WEBHOOK_URL`, `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, and `WHATSAPP_TO` are optional; channels without their required secrets are skipped. Configure a WhatsApp Cloud API sender and an allowed recipient in Meta before setting the secrets. If `AGRO_API_KEY` is not set, the map automatically stays on the modeled NDVI layer. Browser `Notification` API alerts continue to work when no messaging channel is configured.
 
 ---
 
@@ -393,6 +404,8 @@ If `AGRO_API_KEY` is not set, the map automatically stays on the modeled NDVI la
 
 - `GEMINI_API_KEY` → `gemini-analyze` (`gemini-3.8-flash`)
 - `AGRO_API_KEY` → `agromonitoring-ndvi` (yoksa otomatik olarak Model NDVI ile devam eder)
-- `TELEGRAM_BOT_TOKEN` ve `TELEGRAM_CHAT_ID` → `send-alert` (yoksa yalnızca tarayıcı `Notification` uyarıları çalışır)
+- `TELEGRAM_BOT_TOKEN` ve `TELEGRAM_CHAT_ID` → `send-alert` (isteğe bağlı)
+- `SLACK_WEBHOOK_URL` → `send-alert` (isteğe bağlı Slack Incoming Webhook)
+- `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_TO` → `send-alert` (isteğe bağlı WhatsApp Cloud API)
 
-`field_finances` tablosuna `dron` gider kategorisini eklemek için güncellenen `supabase-rls.sql` dosyasını Supabase SQL Editor'da tekrar çalıştırın.
+Güncellenen `supabase-rls.sql` dosyasını Supabase SQL Editor'da tekrar çalıştırın; paket/kota, karbon kanıtı, ekip üyeliği ve aylık rapor tablolarını ve RLS politikalarını kurar. `send-alert` için kullanılmayan kanalların secret'larını eklemek gerekmez; ilgili kanal sessizce atlanır. AI günlük mesaj ve aylık rapor kotaları güvenli RPC ile atomik olarak tüketilir; servis rolü anahtarı istemciye veya Edge Function'a eklenmez.

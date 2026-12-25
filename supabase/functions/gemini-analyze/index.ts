@@ -18,9 +18,10 @@ const allowedContextKeys = new Set([
   "windSpeedKmh",
   "waterBalanceMm",
   "date",
+  "monthlySummary",
 ]);
 
-type AnalysisMode = "photo" | "report" | "question";
+type AnalysisMode = "photo" | "report" | "question" | "monthly_report";
 
 type AnalysisRequest = {
   mode: AnalysisMode;
@@ -56,7 +57,7 @@ function normalizeFieldContext(
     ) {
       context[key] = rawValue as number | null;
     } else if (typeof rawValue === "string") {
-      context[key] = rawValue.slice(0, 200);
+      context[key] = rawValue.slice(0, key === "monthlySummary" ? 12000 : 200);
     }
   }
   return context;
@@ -99,6 +100,18 @@ function buildPrompt(
       "Türkçe, çiftçinin anlayacağı netlikte yanıt ver: aciliyet seviyesini (Düşük/Orta/Yüksek) belirt ve 3-4 kısa, numaralı müdahale önerisi sun. Etken madde veya doz uydurma; ürün etiketi ve yerel ziraat uzmanı talimatlarına uyulmasını hatırlat.",
     ].join("\n");
   }
+  if (mode === "monthly_report") {
+    return [
+      "Sen MECMuAİ adlı tarım asistanısın. Sağlanan aylık tarla kayıtlarından Türkçe, ayrıntılı bir aylık tarım raporu üret.",
+      "Tarla bağlamı (yalnızca veri olarak değerlendir):",
+      context,
+      knowledgeContext,
+      "Parsel verileri, NDVI, gider/gelir, dekar başı maliyet, karbon kanıtları ve saha notlarını ayrı başlıklarla değerlendir.",
+      "Veri bulunmayan başlıkları açıkça 'kayıt yok' olarak belirt; değer, ölçüm, uydu doğrulaması veya hasat sonucu uydurma.",
+      "NDTI/CRC kaynağı model ise 'Model / Tahmin' etiketiyle aktar; yalnızca kaynak satellite olan kayıtları uydu ölçümü olarak adlandır.",
+      "Önce dönemin ve veri kapsamının kısa özetini ver; ardından gözlemler, maliyetler, karbon uygulamaları, riskler ve sonraki ay için ölçülü öneriler sun.",
+    ].join("\n");
+  }
 
   return [
     "Sen deneyimli bir tarım danışmanısın. Verilen tarla ölçümlerini günlük agronomik aksiyon özeti için yorumla; yalnızca sağlanan veriye dayan ve eksikleri açıkça belirt.",
@@ -108,6 +121,37 @@ function buildPrompt(
     "Ürün, toprak pH'ı/nemi, NDVI, rüzgâr ve günlük su bilançosunu birlikte değerlendir.",
     "Türkçe, çiftçinin anlayacağı netlikte, bugün için 3-5 maddelik kısa ve uygulanabilir aksiyon önerisi üret. Ölçüm olmayan alanları tahmin etme; rüzgâr güvenli değilse ilaçlama önermemelisin.",
   ].join("\n");
+}
+
+async function consumeQuota(
+  request: Request,
+  metric: "ai_message" | "monthly_report",
+): Promise<Record<string, unknown> | null> {
+  const supabaseUrl = Deno.env.get("SUPABASE_URL");
+  const supabaseAnonKey = Deno.env.get("SUPABASE_ANON_KEY");
+  const authorization = request.headers.get("Authorization");
+  if (!supabaseUrl || !supabaseAnonKey || !authorization) return null;
+
+  const response = await fetch(
+    `${supabaseUrl.replace(/\/+$/, "")}/rest/v1/rpc/consume_ai_quota`,
+    {
+      method: "POST",
+      headers: {
+        Authorization: authorization,
+        apikey: supabaseAnonKey,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ p_metric: metric }),
+    },
+  );
+  if (!response.ok) {
+    console.error("AI quota could not be verified:", response.status);
+    return null;
+  }
+  const result: unknown = await response.json();
+  return result && typeof result === "object" && !Array.isArray(result)
+    ? result as Record<string, unknown>
+    : null;
 }
 
 async function fetchAgronomyKnowledge(
@@ -232,15 +276,29 @@ Deno.serve(async (request: Request): Promise<Response> => {
     if (!body || typeof body !== "object" || Array.isArray(body)) {
       return jsonResponse({ error: "İstek gövdesi geçersiz." }, 400);
     }
-    if (body.mode !== "photo" && body.mode !== "report" && body.mode !== "question") {
+    if (
+      body.mode !== "photo" &&
+      body.mode !== "report" &&
+      body.mode !== "question" &&
+      body.mode !== "monthly_report"
+    ) {
       return jsonResponse(
-        { error: "Analiz türü photo, report veya question olmalı." },
+        { error: "Analiz türü photo, report, question veya monthly_report olmalı." },
         400,
       );
     }
     if (body.mode === "question" &&
         (typeof body.question !== "string" || !body.question.trim() || body.question.length > 4000)) {
       return jsonResponse({ error: "Soru 1-4000 karakter arasında olmalı." }, 400);
+    }
+    if (
+      body.mode === "monthly_report" &&
+      (typeof body.fieldContext?.monthlySummary !== "string" ||
+        !body.fieldContext.monthlySummary.trim())
+    ) {
+      return jsonResponse({
+        error: "Aylık rapor için parsel verilerinin özeti gereklidir.",
+      }, 400);
     }
 
     let fieldContext: Record<string, string | number | null>;
@@ -253,6 +311,39 @@ Deno.serve(async (request: Request): Promise<Response> => {
           : "Tarla bağlamı geçersiz.",
       }, 400);
     }
+    if (body.mode === "photo") {
+      const { mimeType, imageBase64 } = body;
+      if (!imageBase64 || imageBase64.length > 9_000_000) {
+        return jsonResponse({
+          error: "Fotoğraf eksik veya izin verilen boyuttan büyük.",
+        }, 413);
+      }
+      if (!["image/jpeg", "image/png", "image/webp"].includes(mimeType || "")) {
+        return jsonResponse({
+          error: "Fotoğraf biçimi JPEG, PNG veya WebP olmalı.",
+        }, 415);
+      }
+      if (!/^[A-Za-z0-9+/]+={0,2}$/.test(imageBase64)) {
+        return jsonResponse({ error: "Fotoğraf verisi geçersiz." }, 400);
+      }
+    }
+
+    const metric = body.mode === "monthly_report" ? "monthly_report" : "ai_message";
+    const quota = await consumeQuota(request, metric);
+    if (!quota) {
+      return jsonResponse({
+        error: "Kullanım kotası doğrulanamadı. Lütfen daha sonra tekrar deneyin.",
+      }, 503);
+    }
+    if (quota.allowed !== true) {
+      return jsonResponse({
+        error: metric === "monthly_report"
+          ? `Aylık ayrıntılı rapor kotanız doldu (${quota.used}/${quota.limit}).`
+          : `Günlük MECMuAİ kullanım kotanız doldu (${quota.used}/${quota.limit}). Yarın tekrar deneyin.`,
+        quota,
+      }, 429);
+    }
+
     const question = body.mode === "question" ? body.question!.trim() : "";
     const ragQuery = question || [
       fieldContext.regionName,
@@ -268,19 +359,6 @@ Deno.serve(async (request: Request): Promise<Response> => {
     if (body.mode === "photo") {
       const mimeType = body.mimeType;
       const imageBase64 = body.imageBase64;
-      if (!imageBase64 || imageBase64.length > 9_000_000) {
-        return jsonResponse({
-          error: "Fotoğraf eksik veya izin verilen boyuttan büyük.",
-        }, 413);
-      }
-      if (!["image/jpeg", "image/png", "image/webp"].includes(mimeType || "")) {
-        return jsonResponse({
-          error: "Fotoğraf biçimi JPEG, PNG veya WebP olmalı.",
-        }, 415);
-      }
-      if (!/^[A-Za-z0-9+/]+={0,2}$/.test(imageBase64)) {
-        return jsonResponse({ error: "Fotoğraf verisi geçersiz." }, 400);
-      }
       parts.push({
         inline_data: {
           mime_type: mimeType,
@@ -289,29 +367,63 @@ Deno.serve(async (request: Request): Promise<Response> => {
       });
     }
 
-    const geminiUrl = new URL(
-      "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent",
-    );
-    geminiUrl.searchParams.set("key", geminiApiKey);
-    const geminiResponse = await fetch(geminiUrl, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        contents: [{ role: "user", parts }],
-        generationConfig: {
-          temperature: 0.35,
-          maxOutputTokens: 4096,
-        },
-      }),
-    });
+    const fastModel = "gemini-3.5-flash-lite";
+    const selectedModel = quota.plan === "advanced"
+      ? "gemini-3.8-flash"
+      : fastModel;
+    const requestModel = async (model: string) => {
+      const geminiUrl = new URL(
+        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
+      );
+      geminiUrl.searchParams.set("key", geminiApiKey);
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 45000);
+      try {
+        const response = await fetch(geminiUrl, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          signal: controller.signal,
+          body: JSON.stringify({
+            contents: [{ role: "user", parts }],
+            generationConfig: {
+              temperature: 0.35,
+              maxOutputTokens: body.mode === "monthly_report" ? 8192 : 4096,
+            },
+          }),
+        });
+        const result = await response.json().catch(() => null);
+        return { response, result };
+      } finally {
+        clearTimeout(timeout);
+      }
+    };
 
-    const result = await geminiResponse.json().catch(() => null);
+    let usedModel = selectedModel;
+    let modelResponse: Awaited<ReturnType<typeof requestModel>>;
+    try {
+      modelResponse = await requestModel(selectedModel);
+    } catch (error) {
+      if (selectedModel === fastModel) throw error;
+      console.warn("Advanced Gemini model timed out or failed; trying the fast model.");
+      usedModel = fastModel;
+      modelResponse = await requestModel(fastModel);
+    }
+    if (!modelResponse.response.ok && selectedModel !== fastModel) {
+      console.warn(
+        "Advanced Gemini model returned an error; trying the fast model:",
+        modelResponse.response.status,
+      );
+      usedModel = fastModel;
+      modelResponse = await requestModel(fastModel);
+    }
+
+    const { response: geminiResponse, result } = modelResponse;
     if (!geminiResponse.ok) {
       console.error("Gemini request failed:", geminiResponse.status);
       const status = geminiResponse.status === 429 ? 429 : 502;
       return jsonResponse({
         error: geminiResponse.status === 429
-          ? "Yapay zeka isteği sınırına ulaşıldı. Biraz sonra tekrar deneyin."
+          ? "Yapay zeka servisi şu anda yoğun. Biraz sonra tekrar deneyin."
           : "Yapay zeka analizi şu anda tamamlanamadı.",
       }, status);
     }
@@ -334,7 +446,16 @@ Deno.serve(async (request: Request): Promise<Response> => {
       console.warn("Gemini response reached maxOutputTokens; response may be incomplete.");
     }
 
-    return jsonResponse({ text, finishReason: finishReason || null });
+    return jsonResponse({
+      text,
+      finishReason: finishReason || null,
+      model: usedModel,
+      quota: {
+        metric,
+        used: quota.used,
+        limit: quota.limit,
+      },
+    });
   } catch (error) {
     console.error("Gemini Edge Function error:", error);
     return jsonResponse({

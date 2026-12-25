@@ -1785,6 +1785,56 @@
       color: var(--ink-dark);
     }
 
+    .planted-crops-edit-button {
+      flex: 0 0 auto;
+      min-height: 28px;
+      padding: 4px 8px;
+      font-size: 10px;
+    }
+
+    #currentCrop {
+      max-width: min(58vw, 260px);
+      overflow-wrap: anywhere;
+      text-align: right;
+    }
+
+    .planted-crops-editor {
+      display: grid;
+      gap: 8px;
+      margin: 8px 0 12px;
+      padding: 10px;
+      border: 1px solid var(--patina-border);
+      border-radius: 9px;
+      background: var(--patina-soft);
+    }
+
+    .planted-crops-editor textarea {
+      width: 100%;
+      min-height: 54px;
+      padding: 8px 10px;
+      border: 1px solid var(--border-input);
+      border-radius: 8px;
+      background: var(--surface-card);
+      color: var(--ink-dark);
+      font: inherit;
+      resize: vertical;
+    }
+
+    .crop-editor-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .planted-crops-status {
+      min-height: 1em;
+      color: var(--ink-muted);
+      font-size: 11px;
+    }
+
+    .planted-crops-status.error { color: var(--terracotta); }
+    .planted-crops-status.success { color: var(--patina-green); }
+
     .info-val .mecmua-icon--button {
       width: 16px;
       height: 16px;
@@ -4002,9 +4052,21 @@
 
           <div>
             <div class="info-row">
-              <span class="info-label" id="lblCurrentCrop">Baskın Ekili Ürün</span>
-              <span class="info-val" id="currentCrop">--</span>
+              <span class="info-label" id="lblCurrentCrop" data-tr="Ekili Ürün(ler)im" data-en="My planted crop(s)">Ekili Ürün(ler)im</span>
+              <span class="info-val">
+                <span id="currentCrop">--</span>
+                <button type="button" class="btn-auth-secondary planted-crops-edit-button no-print" id="editPlantedCropsButton" data-tr="Ekili Ürünleri Düzenle" data-en="Edit planted crops">Ekili Ürünleri Düzenle</button>
+              </span>
             </div>
+            <form class="planted-crops-editor hidden" id="plantedCropsEditor">
+              <label for="plantedCropsInput" data-tr="Ürün adlarını virgül veya yeni satırla ayırın" data-en="Separate crop names with commas or new lines">Ürün adlarını virgül veya yeni satırla ayırın</label>
+              <textarea id="plantedCropsInput" maxlength="2000" placeholder="Zeytin, Ceviz, Buğday"></textarea>
+              <div class="crop-editor-actions">
+                <button type="submit" class="btn-coordinate" id="savePlantedCropsButton" data-tr="Kaydet" data-en="Save">Kaydet</button>
+                <button type="button" class="btn-auth-secondary" id="cancelPlantedCropsButton" data-tr="İptal" data-en="Cancel">İptal</button>
+              </div>
+            </form>
+            <span class="planted-crops-status" id="plantedCropsStatus" role="status" aria-live="polite"></span>
             <div class="info-row">
               <span class="info-label" id="lblSoilPh">Toprak Analizi (0–5 cm)</span>
               <span class="info-val">
@@ -4534,6 +4596,36 @@
         <div class="ai-analysis-output hidden" id="aiQuestionResult"><strong class="ai-analysis-title">MECMuAİ</strong><p id="aiQuestionText"></p></div>
       `;
 
+      const usageSection = document.createElement('section');
+      usageSection.className = 'card card-padded ai-usage-card';
+      usageSection.innerHTML = `
+        <h2 class="section-title" data-tr="Paket ve kullanım kotası" data-en="Plan & usage">Paket ve kullanım kotası</h2>
+        <p class="ai-analysis-status" id="aiUsageStatus" role="status" aria-live="polite"></p>
+        <div class="finance-summary-grid">
+          <article><span data-tr="Paket" data-en="Plan">Paket</span><strong id="aiUsagePlan">—</strong></article>
+          <article><span data-tr="Kalan günlük AI mesajı" data-en="Daily AI messages remaining">Kalan günlük AI mesajı</span><strong id="aiUsageDaily">—</strong></article>
+          <article><span data-tr="Kalan aylık ayrıntılı rapor" data-en="Monthly detailed reports remaining">Kalan aylık ayrıntılı rapor</span><strong id="aiUsageMonthly">—</strong></article>
+        </div>
+        <label for="aiStorageProgress" data-tr="Kullanılan depolama" data-en="Storage used">Kullanılan depolama</label>
+        <progress id="aiStorageProgress" max="100" value="0" style="width:100%;accent-color:#10b981"></progress>
+        <p class="telemetry-panel-status" id="aiStorageLabel"></p>
+        <button type="button" class="btn-auth-secondary no-print" id="refreshAiUsage" data-tr="Kotaları yenile" data-en="Refresh usage">Kotaları yenile</button>
+      `;
+
+      const monthlyReportSection = document.createElement('section');
+      monthlyReportSection.className = 'card card-padded monthly-ai-report-card';
+      monthlyReportSection.innerHTML = `
+        <h2 class="section-title" data-tr="Ayrıntılı Aylık Rapor" data-en="Detailed monthly report">Ayrıntılı Aylık Rapor</h2>
+        <p class="section-sub" data-tr="Seçili parselin ölçüm, NDVI, maliyet, karbon kanıtı ve saha notlarını bir araya getirir; aylık rapor kotasından düşer." data-en="Combines selected-field readings, NDVI, costs, carbon evidence and field notes; uses one monthly report credit.">Seçili parselin ölçüm, NDVI, maliyet, karbon kanıtı ve saha notlarını bir araya getirir; aylık rapor kotasından düşer.</p>
+        <label for="monthlyReportMonth" data-tr="Rapor ayı" data-en="Report month">Rapor ayı</label>
+        <input class="form-control" id="monthlyReportMonth" type="month" required>
+        <button type="button" class="btn-coordinate no-print" id="monthlyReportButton" data-tr="Ayrıntılı Aylık Rapor Üret" data-en="Generate detailed monthly report">Ayrıntılı Aylık Rapor Üret</button>
+        <p class="ai-analysis-status" id="monthlyReportStatus" role="status" aria-live="polite"></p>
+        <div class="ai-analysis-output hidden" id="monthlyReportResult"><strong class="ai-analysis-title" id="monthlyReportTitle"></strong><p id="monthlyReportText"></p></div>
+        <h3 class="section-title" data-tr="Kayıtlı raporlar" data-en="Saved reports">Kayıtlı raporlar</h3>
+        <div class="telemetry-history-list" id="monthlyReportHistory"></div>
+      `;
+
       const diagnosisSection = document.createElement('section');
       diagnosisSection.className = 'card card-padded diagnosis-timeline';
       diagnosisSection.innerHTML = `
@@ -4563,6 +4655,53 @@
         <div class="telemetry-chart" id="telemetryHistoryChart" role="img" aria-label="Telemetri geçmişi grafiği"></div>
         <div class="telemetry-history-list" id="telemetryHistoryList"></div>
         <p class="telemetry-panel-status" id="telemetryHistoryStatus" role="status" aria-live="polite"></p>
+      `;
+
+      const seasonalSection = document.createElement('section');
+      seasonalSection.className = 'card card-padded seasonal-outlook-card';
+      seasonalSection.innerHTML = `
+        <div class="telemetry-section-heading">
+          <div>
+            <h2 class="section-title" data-tr="45 Günlük Sezonluk Görünüm" data-en="45-day seasonal outlook">45 Günlük Sezonluk Görünüm</h2>
+            <p class="section-sub" data-tr="İlk 16 gün hava modeli tahmini; devamı geçmiş yılların tarihsel eğilimidir." data-en="The first 16 days are forecast-model data; the remaining days show historical seasonal trends.">İlk 16 gün hava modeli tahmini; devamı geçmiş yılların tarihsel eğilimidir.</p>
+          </div>
+          <button type="button" class="btn-auth-secondary" id="refreshSeasonalForecast" data-tr="Görünümü yenile" data-en="Refresh outlook">Görünümü yenile</button>
+        </div>
+        <p class="telemetry-panel-status" id="seasonalForecastStatus" role="status" aria-live="polite"></p>
+        <div class="telemetry-history-list" id="seasonalForecastTable"></div>
+      `;
+
+      const carbonSection = document.createElement('section');
+      carbonSection.className = 'card card-padded carbon-evidence-card';
+      carbonSection.innerHTML = `
+        <h2 class="section-title" data-tr="Karbon Tarımı & Kanıt Defteri" data-en="Carbon farming & evidence log">Karbon Tarımı & Kanıt Defteri</h2>
+        <p class="section-sub" data-tr="NDTI ve CRC kayıtları doğrudan uydu ölçümü değilse Model / Tahmin olarak gösterilir. Uydu kaynağını yalnızca doğrulanmış ölçümlerde seçin." data-en="NDTI and CRC entries are labeled Model / Forecast unless they are actual satellite measurements. Select satellite only for verified measurements.">NDTI ve CRC kayıtları doğrudan uydu ölçümü değilse Model / Tahmin olarak gösterilir. Uydu kaynağını yalnızca doğrulanmış ölçümlerde seçin.</p>
+        <form id="carbonEvidenceForm" class="finance-entry-form">
+          <label for="carbonActivity" data-tr="Uygulama türü" data-en="Practice">Uygulama türü</label>
+          <select class="form-control" id="carbonActivity" required>
+            <option value="stubble_retention">Anız koruma</option>
+            <option value="minimum_tillage">Minimum toprak işleme</option>
+            <option value="green_manure">Yeşil gübreleme</option>
+          </select>
+          <label for="carbonDate" data-tr="Tarih" data-en="Date">Tarih</label>
+          <input class="form-control" id="carbonDate" type="date" required>
+          <label for="carbonNdti" data-tr="NDTI (-1 ile 1)" data-en="NDTI (-1 to 1)">NDTI (-1 ile 1)</label>
+          <input class="form-control" id="carbonNdti" type="number" min="-1" max="1" step="0.01">
+          <label for="carbonCrc" data-tr="CRC (%)" data-en="CRC (%)">CRC (%)</label>
+          <input class="form-control" id="carbonCrc" type="number" min="0" max="100" step="0.1">
+          <label for="carbonSource" data-tr="Veri kaynağı" data-en="Data source">Veri kaynağı</label>
+          <select class="form-control" id="carbonSource">
+            <option value="model">Model / Tahmin</option>
+            <option value="satellite">Uydu ölçümü</option>
+          </select>
+          <label for="carbonPhotoUrl" data-tr="Kanıt fotoğrafı HTTPS bağlantısı" data-en="Evidence photo HTTPS URL">Kanıt fotoğrafı HTTPS bağlantısı</label>
+          <input class="form-control" id="carbonPhotoUrl" type="url" maxlength="2048">
+          <label for="carbonNote" data-tr="Kanıt notu" data-en="Evidence note">Kanıt notu</label>
+          <textarea class="form-control" id="carbonNote" maxlength="2000"></textarea>
+          <button class="btn-coordinate" type="submit" id="saveCarbonEvidence" data-tr="Kanıt kaydı ekle" data-en="Add evidence">Kanıt kaydı ekle</button>
+        </form>
+        <p class="telemetry-panel-status" id="carbonEvidenceStatus" role="status" aria-live="polite"></p>
+        <div class="telemetry-history-list" id="carbonEvidenceList"></div>
       `;
 
       const financeSection = document.createElement('section');
@@ -4598,12 +4737,28 @@
         <div class="finance-entry-list" id="financeEntryList"></div>
       `;
 
+      const teamSection = document.createElement('section');
+      teamSection.className = 'card card-padded field-team-card';
+      teamSection.innerHTML = `
+        <h2 class="section-title" data-tr="Parsel Ekibi" data-en="Field team">Parsel Ekibi</h2>
+        <p class="section-sub" data-tr="Parsel sahibi, en fazla 4 gözlemci davet edebilir. Ekip üyeleri saha notu ve fotoğraf ekleyebilir; finans ve parsel ayarlarını değiştiremez." data-en="Field owners can invite up to 4 observers. Team members can add field notes and photos, but cannot change finances or field settings.">Parsel sahibi, en fazla 4 gözlemci davet edebilir. Ekip üyeleri saha notu ve fotoğraf ekleyebilir; finans ve parsel ayarlarını değiştiremez.</p>
+        <form id="fieldMemberForm" class="finance-entry-form">
+          <label for="fieldMemberEmail" data-tr="Kayıtlı kullanıcı e-postası" data-en="Registered user email">Kayıtlı kullanıcı e-postası</label>
+          <input class="form-control" id="fieldMemberEmail" type="email" required>
+          <label for="fieldMemberRole" data-tr="Rol" data-en="Role">Rol</label>
+          <select class="form-control" id="fieldMemberRole"><option value="observer">Gözlemci</option><option value="manager">Yönetici</option></select>
+          <button class="btn-coordinate no-print" type="submit" id="inviteFieldMember" data-tr="Ekip üyesi ekle" data-en="Add team member">Ekip üyesi ekle</button>
+        </form>
+        <p class="telemetry-panel-status" id="fieldTeamStatus" role="status" aria-live="polite"></p>
+        <div class="telemetry-history-list" id="fieldMemberList"></div>
+      `;
+
       panels.map.append(mapCard);
-      panels.telemetry.append(statsGrid, profileCard, alertSection, historySection, automationGrid, rotationSection);
-      panels.ai.append(aiNoteBox, questionCard, photoEntry, diagnosisSection);
+      panels.telemetry.append(statsGrid, profileCard, alertSection, historySection, seasonalSection, carbonSection, automationGrid, rotationSection);
+      panels.ai.append(aiNoteBox, usageSection, monthlyReportSection, questionCard, photoEntry, diagnosisSection);
       photoEntry.append(cameraButton);
       panels.finance.append(financeSection);
-      panels.settings.append(settingsCard);
+      panels.settings.append(settingsCard, teamSection);
       panels.support.append(supportCard);
       settingsCard.querySelector('#workspaceAccountControls').append(syncBadge, authControls);
       mapProfileGrid.remove();
@@ -4844,9 +4999,518 @@
         const area = fieldAreaInDecares();
         if (area) document.getElementById('financeArea').value = String(area);
         refreshAdvancedWorkspace();
+        window.refreshSeasonalForecast?.();
+        window.refreshMonthlyReportHistory?.();
+        window.updateWorkspacePermissions?.();
       });
       window.addEventListener('mecmua-offline-queue-change', updateOfflineQueueBadge);
       window.refreshAdvancedWorkspace = refreshAdvancedWorkspace;
+
+      const fieldMemberForm = document.getElementById('fieldMemberForm');
+      const monthlyReportMonth = document.getElementById('monthlyReportMonth');
+      const monthlyReportButton = document.getElementById('monthlyReportButton');
+      const aiUsageStatus = document.getElementById('aiUsageStatus');
+      monthlyReportMonth.value = new Date().toISOString().slice(0, 7);
+      document.getElementById('carbonDate').value = new Date().toISOString().slice(0, 10);
+      document.getElementById('carbonEvidenceForm').addEventListener('submit', async event => {
+        event.preventDefault();
+        const button = document.getElementById('saveCarbonEvidence');
+        if (!activeAssignedField?.id) {
+          document.getElementById('carbonEvidenceStatus').textContent = currentLang === 'tr'
+            ? 'Önce bir parsel seçin.'
+            : 'Select a field first.';
+          return;
+        }
+        button.disabled = true;
+        try {
+          await window.MECMuaAuth.createCarbonEvidence({
+            field_id: activeAssignedField.id,
+            activity_type: document.getElementById('carbonActivity').value,
+            evidence_date: document.getElementById('carbonDate').value,
+            ndti_value: document.getElementById('carbonNdti').value,
+            crc_value: document.getElementById('carbonCrc').value,
+            source: document.getElementById('carbonSource').value,
+            photo_url: document.getElementById('carbonPhotoUrl').value,
+            evidence_note: document.getElementById('carbonNote').value
+          });
+          document.getElementById('carbonEvidenceForm').reset();
+          document.getElementById('carbonDate').value = new Date().toISOString().slice(0, 10);
+          document.getElementById('carbonSource').value = 'model';
+          document.getElementById('carbonEvidenceStatus').textContent = currentLang === 'tr'
+            ? 'Karbon kanıtı kaydedildi.'
+            : 'Carbon evidence saved.';
+          await refreshCarbonEvidence();
+        } catch (error) {
+          console.error('Could not save carbon evidence:', error);
+          document.getElementById('carbonEvidenceStatus').textContent = error.message || String(error);
+        } finally {
+          button.disabled = false;
+        }
+      });
+
+      async function refreshFieldMembers() {
+        const list = document.getElementById('fieldMemberList');
+        const user = window.MECMuaAuth?.user;
+        const fieldId = activeAssignedField?.id;
+        const isOwner = Boolean(user && activeAssignedField?.user_id === user.id);
+        fieldMemberForm.hidden = !isOwner;
+        if (!user || !fieldId) {
+          list.textContent = currentLang === 'tr' ? 'Üyeleri görmek için parsel seçin.' : 'Select a field to view its members.';
+          return;
+        }
+        list.textContent = currentLang === 'tr' ? 'Ekip üyeleri yükleniyor…' : 'Loading team members…';
+        try {
+          const members = await window.MECMuaAuth.listFieldMembers(fieldId);
+          if (activeAssignedField?.id !== fieldId || window.MECMuaAuth.user?.id !== user.id) return;
+          list.replaceChildren();
+          for (const member of members) {
+            const row = document.createElement('article');
+            row.className = 'telemetry-history-item';
+            const identity = document.createElement('strong');
+            identity.textContent = member.member_email;
+            const detail = document.createElement('p');
+            detail.textContent = `${member.role === 'observer' ? (currentLang === 'tr' ? 'Gözlemci' : 'Observer') : (currentLang === 'tr' ? 'Yönetici' : 'Manager')} · ${member.status === 'active' ? (currentLang === 'tr' ? 'Etkin' : 'Active') : (currentLang === 'tr' ? 'Kaldırıldı' : 'Removed')}`;
+            row.append(identity, detail);
+            if (isOwner && member.status === 'active') {
+              const remove = document.createElement('button');
+              remove.type = 'button';
+              remove.className = 'btn-auth-secondary no-print';
+              remove.textContent = currentLang === 'tr' ? 'Kaldır' : 'Remove';
+              remove.addEventListener('click', async () => {
+                remove.disabled = true;
+                try {
+                  await window.MECMuaAuth.removeFieldMember(member.id);
+                  await refreshFieldMembers();
+                } catch (error) {
+                  console.error('Could not remove field member:', error);
+                  document.getElementById('fieldTeamStatus').textContent = error.message || String(error);
+                  remove.disabled = false;
+                }
+              });
+              row.append(remove);
+            }
+            list.append(row);
+          }
+          if (!members.length) {
+            list.textContent = currentLang === 'tr' ? 'Henüz ekip üyesi yok.' : 'No team members yet.';
+          }
+        } catch (error) {
+          console.error('Could not load field team:', error);
+          list.textContent = error.message || String(error);
+        }
+      }
+
+      fieldMemberForm.addEventListener('submit', async event => {
+        event.preventDefault();
+        const button = document.getElementById('inviteFieldMember');
+        if (!activeAssignedField?.id) return;
+        button.disabled = true;
+        try {
+          await window.MECMuaAuth.inviteFieldMember(
+            activeAssignedField.id,
+            document.getElementById('fieldMemberEmail').value,
+            document.getElementById('fieldMemberRole').value
+          );
+          document.getElementById('fieldMemberEmail').value = '';
+          document.getElementById('fieldTeamStatus').textContent = currentLang === 'tr'
+            ? 'Ekip üyesi parsele eklendi.'
+            : 'Team member added to the field.';
+          await refreshFieldMembers();
+        } catch (error) {
+          console.error('Could not invite field member:', error);
+          document.getElementById('fieldTeamStatus').textContent = error.message || String(error);
+        } finally {
+          button.disabled = false;
+        }
+      });
+
+      async function refreshUsageSummary() {
+        const userId = window.MECMuaAuth?.user?.id;
+        if (!userId) {
+          aiUsageStatus.textContent = currentLang === 'tr' ? 'Kota bilgisi için giriş yapın.' : 'Sign in to view usage.';
+          return;
+        }
+        aiUsageStatus.textContent = currentLang === 'tr' ? 'Kullanım bilgisi yükleniyor…' : 'Loading usage…';
+        try {
+          const usage = await window.MECMuaAuth.getUsageSummary();
+          if (window.MECMuaAuth.user?.id !== userId) return;
+          const storageUsed = Number(usage.storage_used_bytes) || 0;
+          const storageLimit = Number(usage.storage_limit_bytes) || 0;
+          document.getElementById('aiUsagePlan').textContent = usage.plan;
+          document.getElementById('aiUsageDaily').textContent =
+            `${Math.max(0, Number(usage.daily_limit) - Number(usage.daily_used))} / ${usage.daily_limit}`;
+          document.getElementById('aiUsageMonthly').textContent =
+            `${Math.max(0, Number(usage.monthly_reports_limit) - Number(usage.monthly_reports_used))} / ${usage.monthly_reports_limit}`;
+          document.getElementById('aiStorageProgress').value = storageLimit
+            ? Math.min(100, storageUsed / storageLimit * 100)
+            : 0;
+          const formatBytes = bytes => bytes >= 1024 ** 3
+            ? `${(bytes / (1024 ** 3)).toFixed(2)} GB`
+            : `${(bytes / (1024 ** 2)).toFixed(1)} MB`;
+          document.getElementById('aiStorageLabel').textContent =
+            `${formatBytes(storageUsed)} / ${formatBytes(storageLimit)}`;
+          aiUsageStatus.textContent = '';
+        } catch (error) {
+          console.error('Could not load package usage:', error);
+          aiUsageStatus.textContent = error.message || String(error);
+        }
+      }
+      document.getElementById('refreshAiUsage').addEventListener('click', refreshUsageSummary);
+      window.refreshAiUsageSummary = refreshUsageSummary;
+
+      function updateWorkspacePermissions() {
+        const isOwner = Boolean(
+          window.MECMuaAuth?.user &&
+          activeAssignedField?.user_id === window.MECMuaAuth.user.id
+        );
+        const financeTab = navigation.querySelector('#workspaceTabFinance');
+        financeTab.hidden = !isOwner;
+        document.getElementById('financeEntryForm').hidden = !isOwner;
+        document.getElementById('editPlantedCropsButton').hidden = !isOwner;
+        if (!isOwner) document.getElementById('plantedCropsEditor').classList.add('hidden');
+        fieldMemberForm.hidden = !isOwner;
+        monthlyReportButton.disabled = !isOwner;
+        if (!isOwner && main.dataset.activeTab === 'finance') selectTab('map');
+        refreshFieldMembers();
+      }
+      window.updateWorkspacePermissions = updateWorkspacePermissions;
+
+      async function refreshMonthlyReportHistory() {
+        const list = document.getElementById('monthlyReportHistory');
+        const fieldId = activeAssignedField?.id;
+        const userId = window.MECMuaAuth?.user?.id;
+        if (!window.MECMuaAuth?.user || !activeAssignedField?.id ||
+          activeAssignedField.user_id !== window.MECMuaAuth.user.id) {
+          list.textContent = currentLang === 'tr'
+            ? 'Kayıtlı raporlar parsel sahibine özeldir.'
+            : 'Saved reports are available to the field owner.';
+          return;
+        }
+        try {
+          const reports = await window.MECMuaAuth.listMonthlyAiReports(fieldId);
+          if (activeAssignedField?.id !== fieldId || window.MECMuaAuth.user?.id !== userId) return;
+          list.replaceChildren();
+          if (!reports.length) {
+            list.textContent = currentLang === 'tr' ? 'Henüz aylık rapor yok.' : 'No monthly reports yet.';
+            return;
+          }
+          for (const report of reports) {
+            const item = document.createElement('article');
+            item.className = 'telemetry-history-item';
+            const heading = document.createElement('strong');
+            heading.textContent = report.report_month.slice(0, 7);
+            const open = document.createElement('button');
+            open.type = 'button';
+            open.className = 'btn-auth-secondary no-print';
+            open.textContent = currentLang === 'tr' ? 'Raporu görüntüle' : 'View report';
+            open.addEventListener('click', () => {
+              currentMonthlyAiReport = report;
+              document.getElementById('monthlyReportTitle').textContent =
+                `${report.field_name} · ${report.report_month.slice(0, 7)}`;
+              document.getElementById('monthlyReportText').textContent = report.report_text;
+              document.getElementById('monthlyReportResult').classList.remove('hidden');
+            });
+            item.append(heading, open);
+            list.append(item);
+          }
+        } catch (error) {
+          console.error('Could not load saved monthly reports:', error);
+          list.textContent = error.message || String(error);
+        }
+      }
+      window.refreshMonthlyReportHistory = refreshMonthlyReportHistory;
+
+      async function generateMonthlyReport() {
+        const status = document.getElementById('monthlyReportStatus');
+        const month = monthlyReportMonth.value;
+        const user = window.MECMuaAuth?.user;
+        const field = activeAssignedField;
+        if (!user || !field?.id || field.user_id !== user.id || !/^\d{4}-\d{2}$/.test(month)) {
+          status.textContent = currentLang === 'tr'
+            ? 'Aylık rapor için giriş yapıp kendi parselinizi ve geçerli bir ayı seçin.'
+            : 'Sign in, select your own field, and choose a valid month.';
+          return;
+        }
+        monthlyReportButton.disabled = true;
+        document.getElementById('monthlyReportResult').classList.add('hidden');
+        status.textContent = currentLang === 'tr' ? 'Parsel kayıtları toplanıyor…' : 'Collecting field records…';
+        try {
+          const [logs, finances, diagnoses, carbon, telemetry] = await Promise.all([
+            window.MECMuaAuth.listFieldLogs(field.id),
+            window.MECMuaAuth.listFieldFinances(field.id),
+            window.MECMuaAuth.listFieldDiagnoses(field.id),
+            window.MECMuaAuth.listCarbonEvidence(field.id),
+            window.MECMuaAuth.listFieldTelemetry(field.id)
+          ]);
+          if (activeAssignedField?.id !== field.id || window.MECMuaAuth.user?.id !== user.id) {
+            throw new Error(currentLang === 'tr'
+              ? 'Rapor hazırlanırken kullanıcı veya parsel değişti.'
+              : 'The user or field changed while preparing the report.');
+          }
+          const inMonth = value => String(value || '').slice(0, 7) === month;
+          const monthLogs = logs.filter(item => inMonth(item.log_date));
+          const monthFinances = finances.filter(item => inMonth(item.entry_date));
+          const monthDiagnoses = diagnoses.filter(item => inMonth(item.created_at));
+          const monthCarbon = carbon.filter(item => inMonth(item.evidence_date));
+          const monthTelemetry = telemetry.filter(item => inMonth(item.sample_date));
+          const expenses = monthFinances.filter(item => item.entry_type === 'expense');
+          const income = monthFinances.filter(item => item.entry_type === 'income');
+          const expenseTotal = expenses.reduce((sum, item) => sum + Number(item.amount || 0), 0);
+          const incomeTotal = income.reduce((sum, item) => sum + Number(item.amount || 0), 0);
+          const area = fieldAreaInDecares();
+          const summary = {
+            month,
+            field: field.field_name,
+            plantedCrops: Array.isArray(field.planted_crops) ? field.planted_crops : [],
+            ndvi: monthTelemetry.find(item => Number.isFinite(item.ndvi))?.ndvi ??
+              (Number.isFinite(latestNdvi?.value) ? latestNdvi.value : null),
+            fieldReadings: monthTelemetry.length,
+            finance: {
+              expensesTL: expenseTotal,
+              incomeTL: incomeTotal,
+              netTL: incomeTotal - expenseTotal,
+              expensesTLPerDecare: area ? expenseTotal / area : null,
+              areaDecare: area,
+              records: monthFinances.slice(0, 8).map(item => ({
+                date: item.entry_date,
+                type: item.entry_type,
+                category: item.category,
+                amountTL: item.amount,
+                note: String(item.note || '').slice(0, 160)
+              }))
+            },
+            fieldNotes: {
+              count: monthLogs.length,
+              recent: monthLogs.slice(0, 10).map(item => ({
+                date: item.log_date,
+                operation: item.operation_type,
+                note: String(item.note || '').slice(0, 180)
+              }))
+            },
+            diagnoses: {
+              count: monthDiagnoses.length,
+              recent: monthDiagnoses.slice(0, 5).map(item => ({
+                date: item.created_at,
+                severity: item.severity,
+                summary: String(item.ai_diagnosis || '').slice(0, 180)
+              }))
+            },
+            carbonEvidence: {
+              count: monthCarbon.length,
+              records: monthCarbon.slice(0, 10).map(item => ({
+                date: item.evidence_date,
+                activity: item.activity_type,
+                ndti: item.ndti_value,
+                crcPercent: item.crc_value,
+                source: item.source,
+                note: String(item.evidence_note || '').slice(0, 140)
+              }))
+            }
+          };
+          status.textContent = currentLang === 'tr' ? 'MECMuAİ raporu hazırlıyor…' : 'MECMuAİ is preparing the report…';
+          const text = await runGeminiAnalysis({
+            mode: 'monthly_report',
+            fieldContext: {
+              ...buildGeminiFieldContext(),
+              monthlySummary: JSON.stringify(summary).slice(0, 11500)
+            }
+          });
+          if (activeAssignedField?.id !== field.id || window.MECMuaAuth.user?.id !== user.id) {
+            throw new Error(currentLang === 'tr'
+              ? 'Rapor tamamlandı ancak seçili kullanıcı veya parsel değişti; kayıt yapılmadı.'
+              : 'The report completed but the selected user or field changed; it was not saved.');
+          }
+          const saved = await window.MECMuaAuth.createMonthlyAiReport({
+            field_id: field.id,
+            field_name: field.field_name,
+            report_month: `${month}-01`,
+            report_text: text,
+            source_summary: summary
+          });
+          currentMonthlyAiReport = saved;
+          document.getElementById('monthlyReportTitle').textContent = `${field.field_name} · ${month}`;
+          document.getElementById('monthlyReportText').textContent = text;
+          document.getElementById('monthlyReportResult').classList.remove('hidden');
+          status.textContent = currentLang === 'tr'
+            ? 'Aylık rapor üretildi ve kaydedildi.'
+            : 'Monthly report generated and saved.';
+          await Promise.all([refreshMonthlyReportHistory(), refreshUsageSummary()]);
+        } catch (error) {
+          console.error('Could not generate the detailed monthly report:', error);
+          status.textContent = getGeminiErrorMessage(error, uiTranslations[currentLang].ai);
+          refreshUsageSummary();
+        } finally {
+          monthlyReportButton.disabled =
+            activeAssignedField?.user_id !== window.MECMuaAuth?.user?.id;
+        }
+      }
+      monthlyReportButton.addEventListener('click', generateMonthlyReport);
+
+      function renderSeasonalForecast(forecast, archive) {
+        const root = document.getElementById('seasonalForecastTable');
+        const table = document.createElement('table');
+        table.className = 'data-table';
+        const labels = currentLang === 'tr'
+          ? ['Tarih', 'Sıcaklık', 'Yağış', 'Don riski', 'Veri türü']
+          : ['Date', 'Temperature', 'Precipitation', 'Frost risk', 'Data type'];
+        const head = document.createElement('thead');
+        const headerRow = document.createElement('tr');
+        for (const label of labels) {
+          const cell = document.createElement('th');
+          cell.textContent = label;
+          headerRow.append(cell);
+        }
+        head.append(headerRow);
+        const body = document.createElement('tbody');
+        const forecastDaily = forecast.daily;
+        const archiveDaily = archive.daily;
+        const historyByDate = new Map();
+        for (let index = 0; index < archiveDaily.time.length; index += 1) {
+          const key = archiveDaily.time[index].slice(5);
+          if (!historyByDate.has(key)) historyByDate.set(key, []);
+          historyByDate.get(key).push({
+            temperature: archiveDaily.temperature_2m_mean[index],
+            minimum: archiveDaily.temperature_2m_min[index],
+            precipitation: archiveDaily.precipitation_sum[index]
+          });
+        }
+        const origin = new Date(`${forecastDaily.time[0]}T00:00:00Z`);
+        for (let index = 0; index < 45; index += 1) {
+          const row = document.createElement('tr');
+          let date;
+          let temperature;
+          let precipitation;
+          let frostText;
+          let dataType;
+          if (index < forecastDaily.time.length) {
+            date = forecastDaily.time[index];
+            temperature = forecastDaily.temperature_2m_mean[index];
+            precipitation = forecastDaily.precipitation_sum[index];
+            const minimum = forecastDaily.temperature_2m_min[index];
+            frostText = Number.isFinite(minimum)
+              ? (minimum <= 0
+                ? (currentLang === 'tr' ? 'Tahmin: risk var' : 'Forecast: risk')
+                : (currentLang === 'tr' ? 'Tahmin: düşük' : 'Forecast: low'))
+              : '—';
+            dataType = currentLang === 'tr' ? 'Model / Tahmin' : 'Model / Forecast';
+          } else {
+            const target = new Date(origin);
+            target.setUTCDate(target.getUTCDate() + index);
+            date = target.toISOString().slice(0, 10);
+            const samples = historyByDate.get(date.slice(5)) || [];
+            const validTemperature = samples.filter(sample => Number.isFinite(sample.temperature));
+            const validPrecipitation = samples.filter(sample => Number.isFinite(sample.precipitation));
+            temperature = validTemperature.length
+              ? validTemperature.reduce((sum, sample) => sum + sample.temperature, 0) / validTemperature.length
+              : null;
+            precipitation = validPrecipitation.length
+              ? validPrecipitation.reduce((sum, sample) => sum + sample.precipitation, 0) / validPrecipitation.length
+              : null;
+            const frostSamples = samples.filter(sample => Number.isFinite(sample.minimum));
+            const frostRate = frostSamples.length
+              ? frostSamples.filter(sample => sample.minimum <= 0).length / frostSamples.length
+              : null;
+            frostText = frostRate === null
+              ? (currentLang === 'tr' ? 'Veri yok' : 'No data')
+              : `${frostRate >= 0.5
+                ? (currentLang === 'tr' ? 'Yüksek' : 'High')
+                : frostRate >= 0.2
+                  ? (currentLang === 'tr' ? 'Orta' : 'Moderate')
+                  : (currentLang === 'tr' ? 'Düşük' : 'Low')} (${Math.round(frostRate * 100)}%)`;
+            dataType = currentLang === 'tr'
+              ? 'Sezonluk / Tarihsel Eğilim'
+              : 'Seasonal / Historical Trend';
+          }
+          const values = [
+            date,
+            Number.isFinite(temperature) ? `${temperature.toFixed(1)} °C` : '—',
+            Number.isFinite(precipitation) ? `${precipitation.toFixed(1)} mm` : '—',
+            frostText,
+            dataType
+          ];
+          for (const value of values) {
+            const cell = document.createElement('td');
+            cell.textContent = String(value);
+            row.append(cell);
+          }
+          body.append(row);
+        }
+        table.append(head, body);
+        root.replaceChildren(table);
+      }
+
+      async function refreshSeasonalForecast() {
+        const status = document.getElementById('seasonalForecastStatus');
+        const button = document.getElementById('refreshSeasonalForecast');
+        if (!navigator.onLine) {
+          status.textContent = currentLang === 'tr'
+            ? '45 günlük görünüm için internet bağlantısı gerekir.'
+            : 'An internet connection is required for the 45-day outlook.';
+          return;
+        }
+        button.disabled = true;
+        status.textContent = currentLang === 'tr' ? 'Hava verileri yükleniyor…' : 'Loading weather data…';
+        try {
+          const [latitude, longitude] = selectedCoordinates;
+          const forecastUrl = new URL('https://api.open-meteo.com/v1/forecast');
+          forecastUrl.search = new URLSearchParams({
+            latitude: String(latitude),
+            longitude: String(longitude),
+            daily: 'temperature_2m_mean,temperature_2m_min,precipitation_sum',
+            forecast_days: '16',
+            timezone: 'auto'
+          }).toString();
+          const today = new Date();
+          const historyStart = new Date(today);
+          historyStart.setUTCFullYear(historyStart.getUTCFullYear() - 5);
+          const historyEnd = new Date(today);
+          historyEnd.setUTCDate(historyEnd.getUTCDate() - 1);
+          const formatDate = date => date.toISOString().slice(0, 10);
+          const archiveUrl = new URL('https://archive-api.open-meteo.com/v1/archive');
+          archiveUrl.search = new URLSearchParams({
+            latitude: String(latitude),
+            longitude: String(longitude),
+            start_date: formatDate(historyStart),
+            end_date: formatDate(historyEnd),
+            daily: 'temperature_2m_mean,temperature_2m_min,precipitation_sum',
+            timezone: 'auto'
+          }).toString();
+          const [forecastResponse, archiveResponse] = await Promise.all([
+            fetch(forecastUrl),
+            fetch(archiveUrl)
+          ]);
+          if (!forecastResponse.ok || !archiveResponse.ok) {
+            throw new Error(`Open-Meteo API error (${forecastResponse.status}/${archiveResponse.status}).`);
+          }
+          const [forecast, archive] = await Promise.all([
+            forecastResponse.json(),
+            archiveResponse.json()
+          ]);
+          if (!forecast?.daily?.time?.length || !archive?.daily?.time?.length) {
+            throw new Error(currentLang === 'tr'
+              ? 'Hava API yanıtında günlük tahmin veya tarihsel veri bulunamadı.'
+              : 'Daily forecast or historical data is missing from the weather API response.');
+          }
+          renderSeasonalForecast(forecast, archive);
+          status.textContent = currentLang === 'tr'
+            ? '16 günlük model tahmini ve devamındaki tarihsel eğilim ayrı etiketlerle gösteriliyor.'
+            : 'The 16-day model forecast and subsequent historical trend are labeled separately.';
+        } catch (error) {
+          console.error('Could not load 45-day seasonal outlook:', error);
+          status.textContent = error.message || String(error);
+        } finally {
+          button.disabled = false;
+        }
+      }
+
+      document.getElementById('refreshSeasonalForecast').addEventListener('click', refreshSeasonalForecast);
+      window.refreshSeasonalForecast = refreshSeasonalForecast;
+      window.setTimeout(() => {
+        refreshUsageSummary();
+        refreshMonthlyReportHistory();
+        refreshFieldMembers();
+        refreshSeasonalForecast();
+      }, 0);
 
       const tabs = Array.from(navigation.querySelectorAll('[data-workspace-tab]'));
       const tabPanels = Array.from(main.querySelectorAll('[data-workspace-panel]'));
@@ -5854,6 +6518,8 @@
     let fieldDiagnosisRecords = [];
     let fieldTelemetryRecords = [];
     let fieldAlertRecords = [];
+    let fieldCarbonEvidenceRecords = [];
+    let currentMonthlyAiReport = null;
     let currentLiveFieldAlerts = [];
     let printDataWarnings = [];
     let aiReportRequestId = 0;
@@ -6050,6 +6716,8 @@
       });
       document.getElementById('assignedFieldsLabel').textContent = t.assignedFields;
       document.getElementById('adminPanelLinkLabel').textContent = t.adminPanel;
+      document.getElementById('plantedCropsInput').placeholder =
+        currentLang === 'tr' ? 'Zeytin, Ceviz, Buğday' : 'Olive, Walnut, Wheat';
       document.getElementById('ndviToggleLabel').textContent =
         ndviLayerEnabled ? pageText.ndviToggleOff : pageText.ndviToggleOn;
       document.getElementById('ndviLegendLow').textContent = pageText.ndviLegendLow;
@@ -7220,6 +7888,225 @@
       }
     }
 
+    function normalizePlantedCrops(crops) {
+      if (!Array.isArray(crops)) return [];
+      const seen = new Set();
+      return crops.reduce((normalized, crop) => {
+        if (typeof crop !== 'string') return normalized;
+        const value = crop.trim();
+        const key = value.toLocaleLowerCase();
+        if (value && !seen.has(key)) {
+          seen.add(key);
+          normalized.push(value);
+        }
+        return normalized;
+      }, []);
+    }
+
+    function plantedCropsStorageKey(field, regionKey) {
+      const userId = window.MECMuaAuth?.user?.id || 'local';
+      const target = field?.id || `region-${regionKey}`;
+      return `mecmua-planted-crops:${userId}:${target}`;
+    }
+
+    function readLocalPlantedCrops(field, regionKey) {
+      try {
+        const value = localStorage.getItem(plantedCropsStorageKey(field, regionKey));
+        if (value === null) return null;
+        const record = JSON.parse(value);
+        if (!record || !Array.isArray(record.crops)) {
+          throw new Error('Stored planted crop data is invalid.');
+        }
+        return { crops: normalizePlantedCrops(record.crops), pending: record.pending === true };
+      } catch (error) {
+        console.error('Could not read locally saved planted crops:', error);
+        const status = document.getElementById('plantedCropsStatus');
+        if (status) {
+          status.textContent = error.message || String(error);
+          status.className = 'planted-crops-status error';
+        }
+        return null;
+      }
+    }
+
+    function getPlantedCrops(field = activeAssignedField, regionKey = currentRegionKey) {
+      const localRecord = readLocalPlantedCrops(field, regionKey);
+      if (localRecord && (localRecord.pending || !field?.id)) return localRecord.crops;
+      return normalizePlantedCrops(field?.planted_crops);
+    }
+
+    function getCurrentCropText(location, regionKey = currentRegionKey) {
+      const crops = getPlantedCrops(activeAssignedField, regionKey);
+      return crops.length ? crops.join(', ') : (location?.currentCrop || '--');
+    }
+
+    function updatePlantedCropsDisplay(regionKey = currentRegionKey) {
+      const location = regionsData[regionKey]?.[currentLang];
+      const crops = getPlantedCrops(activeAssignedField, regionKey);
+      document.getElementById('currentCrop').textContent =
+        crops.length ? crops.join(', ') : (location?.currentCrop || '--');
+      const editor = document.getElementById('plantedCropsEditor');
+      if (editor.classList.contains('hidden')) {
+        document.getElementById('plantedCropsInput').value =
+          crops.length ? crops.join(', ') : (location?.currentCrop || '');
+      }
+    }
+
+    function setPlantedCropsStatus(message, state = '') {
+      const status = document.getElementById('plantedCropsStatus');
+      status.textContent = message;
+      status.className = `planted-crops-status${state ? ` ${state}` : ''}`;
+    }
+
+    function updatePlantedCropsInMemory(fieldId, crops) {
+      assignedFields = assignedFields.map(field => field.id === fieldId
+        ? { ...field, planted_crops: crops }
+        : field);
+      if (activeAssignedField?.id === fieldId) {
+        activeAssignedField = { ...activeAssignedField, planted_crops: crops };
+      }
+    }
+
+    async function syncPendingPlantedCrops(field) {
+      const user = window.MECMuaAuth?.user;
+      if (!user || !field?.id || !navigator.onLine) return;
+      const userId = user.id;
+      const key = plantedCropsStorageKey(field, currentRegionKey);
+      const localRecord = readLocalPlantedCrops(field, currentRegionKey);
+      if (!localRecord?.pending) return;
+      let updated;
+      try {
+        updated = await window.MECMuaAuth.updateFieldCrops(field.id, localRecord.crops);
+      } catch (error) {
+        console.error('Could not sync planted crops:', error);
+        setPlantedCropsStatus(
+          `${currentLang === 'tr' ? 'Ürünler yerel olarak kaydedildi; sunucu eşitlemesi başarısız:' : 'Crops were saved locally; server sync failed:'} ${error.message || String(error)}`,
+          'error'
+        );
+        return;
+      }
+      if (window.MECMuaAuth.user?.id !== userId) return;
+      updatePlantedCropsInMemory(field.id, normalizePlantedCrops(updated.planted_crops));
+      try {
+        localStorage.removeItem(key);
+      } catch (error) {
+        console.error('Could not clear the synced planted crop cache:', error);
+        setPlantedCropsStatus(
+          currentLang === 'tr'
+            ? 'Ürünler sunucuya eşitlendi ancak yerel eşitleme kaydı temizlenemedi.'
+            : 'Crops synced, but the local pending record could not be cleared.',
+          'error'
+        );
+        return;
+      }
+      updatePlantedCropsDisplay(currentRegionKey);
+      setPlantedCropsStatus(
+        currentLang === 'tr' ? 'Ürünler sunucuya eşitlendi.' : 'Crops synced to the server.',
+        'success'
+      );
+    }
+
+    document.getElementById('editPlantedCropsButton').addEventListener('click', () => {
+      updatePlantedCropsDisplay(currentRegionKey);
+      document.getElementById('plantedCropsEditor').classList.remove('hidden');
+      document.getElementById('plantedCropsInput').focus();
+      setPlantedCropsStatus('');
+    });
+
+    document.getElementById('cancelPlantedCropsButton').addEventListener('click', () => {
+      document.getElementById('plantedCropsEditor').classList.add('hidden');
+      updatePlantedCropsDisplay(currentRegionKey);
+      setPlantedCropsStatus('');
+    });
+
+    document.getElementById('plantedCropsEditor').addEventListener('submit', async event => {
+      event.preventDefault();
+      const saveButton = document.getElementById('savePlantedCropsButton');
+      const crops = normalizePlantedCrops(
+        document.getElementById('plantedCropsInput').value.split(/[,\n]/)
+      );
+      const field = activeAssignedField;
+      const user = window.MECMuaAuth?.user;
+      const pending = Boolean(user && field?.id);
+      const key = plantedCropsStorageKey(field, currentRegionKey);
+      saveButton.disabled = true;
+      setPlantedCropsStatus('');
+      try {
+        localStorage.setItem(key, JSON.stringify({ crops, pending }));
+      } catch (error) {
+        console.error('Could not save planted crops locally:', error);
+        setPlantedCropsStatus(error.message || String(error), 'error');
+        saveButton.disabled = false;
+        return;
+      }
+
+      if (field?.id && user) updatePlantedCropsInMemory(field.id, crops);
+      updatePlantedCropsDisplay(currentRegionKey);
+      if (!pending) {
+        document.getElementById('plantedCropsEditor').classList.add('hidden');
+        setPlantedCropsStatus(
+          currentLang === 'tr' ? 'Ürünler bu cihazda kaydedildi.' : 'Crops saved on this device.',
+          'success'
+        );
+        saveButton.disabled = false;
+        return;
+      }
+
+      if (!navigator.onLine) {
+        document.getElementById('plantedCropsEditor').classList.add('hidden');
+        setPlantedCropsStatus(
+          currentLang === 'tr'
+            ? 'Ürünler çevrimdışı kaydedildi; bağlantı kurulunca eşitlenecek.'
+            : 'Crops saved offline; they will sync when a connection is available.',
+          'success'
+        );
+        saveButton.disabled = false;
+        return;
+      }
+
+      let updated;
+      try {
+        updated = await window.MECMuaAuth.updateFieldCrops(field.id, crops);
+      } catch (error) {
+        console.error('Could not save planted crops to the account:', error);
+        setPlantedCropsStatus(
+          `${currentLang === 'tr' ? 'Yerel kayıt korundu; sunucuya kaydedilemedi:' : 'Local copy kept; could not save to the server:'} ${error.message || String(error)}`,
+          'error'
+        );
+        saveButton.disabled = false;
+        return;
+      }
+      if (window.MECMuaAuth.user?.id !== user.id || activeAssignedField?.id !== field.id) {
+        saveButton.disabled = false;
+        return;
+      }
+      updatePlantedCropsInMemory(field.id, normalizePlantedCrops(updated.planted_crops));
+      try {
+        localStorage.removeItem(key);
+      } catch (error) {
+        console.error('Could not clear the synced planted crop cache:', error);
+        setPlantedCropsStatus(
+          currentLang === 'tr'
+            ? 'Ürünler sunucuya kaydedildi ancak yerel eşitleme kaydı temizlenemedi.'
+            : 'Crops saved to the server, but the local pending record could not be cleared.',
+          'error'
+        );
+        saveButton.disabled = false;
+        return;
+      }
+      updatePlantedCropsDisplay(currentRegionKey);
+      document.getElementById('plantedCropsEditor').classList.add('hidden');
+      setPlantedCropsStatus(
+        currentLang === 'tr' ? 'Ürünler kaydedildi.' : 'Crops saved.',
+        'success'
+      );
+      saveButton.disabled = false;
+    });
+
+    window.addEventListener('online', () => {
+      if (activeAssignedField) void syncPendingPlantedCrops(activeAssignedField);
+    });
+
     function renderRegionUI(regionKey) {
       const baseData = regionsData[regionKey];
       const locData = baseData[currentLang];
@@ -7262,7 +8149,7 @@
       printCadastre.hidden = !cadastralText;
 
       document.getElementById('soilBadge').textContent = locData.soilBadge;
-      document.getElementById('currentCrop').textContent = locData.currentCrop;
+      updatePlantedCropsDisplay(regionKey);
       document.getElementById('soilPhOrganic').textContent = locData.soilPhOrganic;
       document.getElementById('adviceRegionTag').textContent = activeAssignedField?.field_name || locData.tag;
       updateCameraTrigger();
@@ -7560,6 +8447,8 @@
         return;
       }
 
+      document.getElementById('plantedCropsEditor').classList.add('hidden');
+      setPlantedCropsStatus('');
       if (!fromDuoSync) {
         publishDuoSyncEvent('location', {
           regionKey,
@@ -7846,6 +8735,7 @@
         ...updatedField,
         geojson_data: normalizeGeojson(updatedField.geojson_data)
       };
+      await syncPendingPlantedCrops(activeAssignedField);
       renderRegionUI(currentRegionKey);
       updateCameraTrigger();
     }
@@ -9158,6 +10048,7 @@
         fieldDiagnosisRecords = [];
         fieldTelemetryRecords = [];
         fieldAlertRecords = [];
+        fieldCarbonEvidenceRecords = [];
         document.getElementById('financeStatus').textContent = currentLang === 'tr'
           ? 'Finans, teşhis ve geçmiş kayıtları için bir tarla seçin.'
           : 'Select a field to view finance, diagnosis and history records.';
@@ -9166,19 +10057,34 @@
         document.getElementById('fieldAlertList').textContent = currentLang === 'tr'
           ? 'Uyarılar seçili tarla için gösterilir.'
           : 'Alerts are shown for the selected field.';
+        window.updateWorkspacePermissions?.();
+        document.getElementById('carbonEvidenceStatus').textContent = currentLang === 'tr'
+          ? 'Kanıt defteri için bir tarla seçin.'
+          : 'Select a field to view the evidence log.';
         return;
       }
 
+      window.updateWorkspacePermissions?.();
       await Promise.all([
-        refreshFieldFinances(),
+        activeAssignedField.user_id === window.MECMuaAuth.user.id
+          ? refreshFieldFinances()
+          : Promise.resolve(),
         refreshDiagnosisTimeline(),
         refreshTelemetryHistory(),
-        refreshFieldAlerts()
+        refreshFieldAlerts(),
+        refreshCarbonEvidence()
       ]);
     }
 
     async function refreshFieldFinances() {
       const status = document.getElementById('financeStatus');
+      if (activeAssignedField?.user_id !== window.MECMuaAuth?.user?.id) {
+        fieldFinanceRecords = [];
+        status.textContent = currentLang === 'tr'
+          ? 'Finans kayıtları yalnızca parsel sahibi tarafından görüntülenebilir.'
+          : 'Only the field owner can view finance records.';
+        return;
+      }
       try {
         const entries = await window.MECMuaAuth.listFieldFinances(activeAssignedField.id);
         renderFinanceEntries(entries);
@@ -9187,6 +10093,67 @@
           : '';
       } catch (error) {
         console.error('Could not load field finance records:', error);
+        status.textContent = error.message || String(error);
+      }
+    }
+
+    async function refreshCarbonEvidence() {
+      const status = document.getElementById('carbonEvidenceStatus');
+      const list = document.getElementById('carbonEvidenceList');
+      const fieldId = activeAssignedField?.id;
+      const userId = window.MECMuaAuth?.user?.id;
+      if (!userId || !fieldId) {
+        fieldCarbonEvidenceRecords = [];
+        list.replaceChildren();
+        return;
+      }
+      try {
+        const records = await window.MECMuaAuth.listCarbonEvidence(fieldId);
+        if (window.MECMuaAuth.user?.id !== userId || activeAssignedField?.id !== fieldId) return;
+        fieldCarbonEvidenceRecords = records;
+        list.replaceChildren();
+        if (!fieldCarbonEvidenceRecords.length) {
+          list.textContent = currentLang === 'tr'
+            ? 'Bu parsel için henüz karbon kanıtı kaydı yok.'
+            : 'No carbon evidence has been recorded for this field.';
+          status.textContent = '';
+          return;
+        }
+        const activityLabels = {
+          stubble_retention: currentLang === 'tr' ? 'Anız koruma' : 'Stubble retention',
+          minimum_tillage: currentLang === 'tr' ? 'Minimum toprak işleme' : 'Minimum tillage',
+          green_manure: currentLang === 'tr' ? 'Yeşil gübreleme' : 'Green manure'
+        };
+        for (const record of fieldCarbonEvidenceRecords) {
+          const item = document.createElement('article');
+          item.className = 'telemetry-history-item';
+          const heading = document.createElement('strong');
+          heading.textContent = `${record.evidence_date} · ${activityLabels[record.activity_type] || record.activity_type}`;
+          const source = document.createElement('small');
+          source.textContent = record.source === 'satellite'
+            ? (currentLang === 'tr' ? 'Uydu ölçümü' : 'Satellite measurement')
+            : (currentLang === 'tr' ? 'Model / Tahmin' : 'Model / Forecast');
+          const values = document.createElement('p');
+          values.textContent = `NDTI ${record.ndti_value ?? '—'} · CRC ${record.crc_value === null ? '—' : `${record.crc_value}%`}`;
+          item.append(heading, source, values);
+          if (record.evidence_note) {
+            const note = document.createElement('p');
+            note.textContent = record.evidence_note;
+            item.append(note);
+          }
+          if (record.photo_url) {
+            const link = document.createElement('a');
+            link.href = record.photo_url;
+            link.target = '_blank';
+            link.rel = 'noopener noreferrer';
+            link.textContent = currentLang === 'tr' ? 'Kanıt fotoğrafını aç' : 'Open evidence photo';
+            item.append(link);
+          }
+          list.append(item);
+        }
+        status.textContent = '';
+      } catch (error) {
+        console.error('Could not load carbon evidence:', error);
         status.textContent = error.message || String(error);
       }
     }
@@ -9696,6 +10663,7 @@
       } finally {
         offlineSyncInProgress = false;
         updateOfflineQueueBadge();
+        window.refreshAiUsageSummary?.();
       }
     }
 
@@ -9731,6 +10699,7 @@
         setAiStatus('aiQuestionStatus', getGeminiErrorMessage(error, uiTranslations[currentLang].ai), false, true);
       } finally {
         submit.disabled = false;
+        window.refreshAiUsageSummary?.();
       }
     }
 
@@ -9801,7 +10770,7 @@
         fieldName: activeAssignedField?.field_name || location?.name || null,
         region: currentRegionKey,
         regionName: location?.name || currentRegionKey,
-        crop: location?.currentCrop || null,
+        crop: location ? getCurrentCropText(location, currentRegionKey) : null,
         date: new Date().toISOString().slice(0, 10),
         temperatureC: finiteOrNull(latestLiveMetrics.temp ?? forecast?.temperature),
         humidityPercent: finiteOrNull(latestLiveMetrics.humidity ?? forecast?.humidity),
@@ -9884,6 +10853,7 @@
           button.disabled = false;
           button.removeAttribute('aria-busy');
         }
+        window.refreshAiUsageSummary?.();
       }
     }
 
@@ -9957,6 +10927,7 @@
           button.disabled = false;
           button.removeAttribute('aria-busy');
         }
+        window.refreshAiUsageSummary?.();
       }
     }
 
@@ -10233,6 +11204,7 @@
       } catch (error) {
         console.warn('Could not persist the last selected field:', error);
       }
+      await syncPendingPlantedCrops(activeAssignedField);
       window.dispatchEvent(new CustomEvent('mecmua-field-selected'));
       const refreshPromise = selectLocation(regionKey, coordinates, true, true, true, fromDuoSync);
 
@@ -10274,6 +11246,8 @@
     let initialRegionLoaded = false;
     async function handleAuthStateChange(user) {
       const requestId = ++authStateRequestId;
+      document.getElementById('plantedCropsEditor').classList.add('hidden');
+      setPlantedCropsStatus('');
       updateAuthGateAccess(user);
       connectDuoSync(user);
       const userId = user?.id || null;
@@ -10555,6 +11529,10 @@
           <h2 id="professionalPrintFinanceHeading"></h2>
           <div id="professionalPrintFinanceSummary"></div>
           <div id="professionalPrintFinanceTable"></div>
+        </section>
+        <section class="print-report-section">
+          <h2 id="professionalPrintCarbonHeading"></h2>
+          <div id="professionalPrintCarbonSummary"></div>
         </section>
         <section class="print-report-section">
           <h2 id="professionalPrintAiHeading"></h2>
@@ -11369,6 +12347,37 @@
           labels.noFinance
         )
       );
+      report.querySelector('#professionalPrintCarbonHeading').textContent = currentLang === 'tr'
+        ? 'Karbon tarımı ve kanıt defteri'
+        : 'Carbon farming & evidence log';
+      const carbonActivityLabels = {
+        stubble_retention: currentLang === 'tr' ? 'Anız koruma' : 'Stubble retention',
+        minimum_tillage: currentLang === 'tr' ? 'Minimum toprak işleme' : 'Minimum tillage',
+        green_manure: currentLang === 'tr' ? 'Yeşil gübreleme' : 'Green manure'
+      };
+      report.querySelector('#professionalPrintCarbonSummary').replaceChildren(
+        createPrintTable(
+          [
+            labels.date,
+            currentLang === 'tr' ? 'Uygulama' : 'Practice',
+            'NDTI',
+            'CRC',
+            currentLang === 'tr' ? 'Kaynak' : 'Source',
+            currentLang === 'tr' ? 'Kanıt notu' : 'Evidence note'
+          ],
+          fieldCarbonEvidenceRecords.slice(0, 12).map(entry => [
+            entry.evidence_date,
+            carbonActivityLabels[entry.activity_type] || entry.activity_type,
+            entry.ndti_value ?? labels.noValue,
+            entry.crc_value === null ? labels.noValue : `${entry.crc_value}%`,
+            entry.source === 'satellite'
+              ? (currentLang === 'tr' ? 'Uydu ölçümü' : 'Satellite measurement')
+              : (currentLang === 'tr' ? 'Model / Tahmin' : 'Model / Forecast'),
+            entry.evidence_note || ''
+          ]),
+          currentLang === 'tr' ? 'Karbon kanıtı kaydı bulunmuyor.' : 'No carbon evidence records.'
+        )
+      );
       const metricValues = Object.fromEntries(metrics.map(metric => [metric.key, metric.current]));
       renderProfessionalPrintAnalysis(report, {
         ndvi: metricValues.ndvi,
@@ -11393,6 +12402,11 @@
         {
           title: currentLang === 'tr' ? 'Fotoğraf teşhisi' : 'Photo diagnosis',
           text: document.getElementById('photoAiText')?.textContent.trim()
+        },
+        {
+          title: currentLang === 'tr' ? 'Ayrıntılı aylık rapor' : 'Detailed monthly report',
+          text: currentMonthlyAiReport?.report_text ||
+            document.getElementById('monthlyReportText')?.textContent.trim()
         }
       ].filter(item => item.text);
       if (aiResults.length) {
@@ -11453,10 +12467,16 @@
         return;
       }
       const loaders = [
-        ['finans', () => window.MECMuaAuth.listFieldFinances(field.id), value => { fieldFinanceRecords = value; }],
+        ...(field.user_id === user.id
+          ? [['finans', () => window.MECMuaAuth.listFieldFinances(field.id), value => { fieldFinanceRecords = value; }]]
+          : []),
         ['telemetri', () => window.MECMuaAuth.listFieldTelemetry(field.id), value => { fieldTelemetryRecords = value; }],
         ['uyarılar', () => window.MECMuaAuth.listFieldAlerts(field.id), value => { fieldAlertRecords = value; }],
-        ['teşhis geçmişi', () => window.MECMuaAuth.listFieldDiagnoses(field.id), value => { fieldDiagnosisRecords = value; }]
+        ['teşhis geçmişi', () => window.MECMuaAuth.listFieldDiagnoses(field.id), value => { fieldDiagnosisRecords = value; }],
+        ['karbon kanıtı', () => window.MECMuaAuth.listCarbonEvidence(field.id), value => { fieldCarbonEvidenceRecords = value; }],
+        ...(field.user_id === user.id
+          ? [['aylık rapor', () => window.MECMuaAuth.listMonthlyAiReports(field.id, 1), value => { currentMonthlyAiReport = value[0] || null; }]]
+          : [])
       ];
       const results = await Promise.allSettled(loaders.map(([, load]) => load()));
       if (window.MECMuaAuth?.user?.id !== user.id || activeAssignedField?.id !== field.id) {

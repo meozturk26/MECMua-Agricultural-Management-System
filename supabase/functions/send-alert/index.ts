@@ -60,16 +60,6 @@ Deno.serve(async (request: Request): Promise<Response> => {
       }, 401);
     }
 
-    const botToken = Deno.env.get("TELEGRAM_BOT_TOKEN");
-    const chatId = Deno.env.get("TELEGRAM_CHAT_ID");
-    if (!botToken || !chatId) {
-      return jsonResponse({
-        configured: false,
-        sent: false,
-        message: "TELEGRAM_BOT_TOKEN veya TELEGRAM_CHAT_ID secret henüz tanımlanmamış.",
-      }, 200);
-    }
-
     let body: AlertPayload;
     try {
       body = (await request.json()) as AlertPayload;
@@ -94,31 +84,105 @@ Deno.serve(async (request: Request): Promise<Response> => {
       message,
     ].join("\n");
 
-    const tgRes = await fetch(
-      `https://api.telegram.org/bot${encodeURIComponent(botToken)}/sendMessage`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          chat_id: chatId,
-          text,
-          disable_web_page_preview: true,
-        }),
-      },
-    );
+    const botToken = Deno.env.get("TELEGRAM_BOT_TOKEN");
+    const chatId = Deno.env.get("TELEGRAM_CHAT_ID");
+    const slackWebhook = Deno.env.get("SLACK_WEBHOOK_URL");
+    const whatsappToken = Deno.env.get("WHATSAPP_TOKEN");
+    const whatsappPhoneNumberId = Deno.env.get("WHATSAPP_PHONE_NUMBER_ID");
+    const whatsappTo = Deno.env.get("WHATSAPP_TO");
+    const deliveries: Array<Promise<{ channel: string; ok: boolean; status?: number }>> = [];
 
-    if (!tgRes.ok) {
-      console.error("Telegram API error:", tgRes.status);
-      return jsonResponse({
-        configured: true,
-        sent: false,
-        error: `Telegram bildirimi gönderilemedi (${tgRes.status}).`,
-      }, 502);
+    if (botToken && chatId) {
+      deliveries.push((async () => {
+        try {
+          const response = await fetch(
+            `https://api.telegram.org/bot${encodeURIComponent(botToken)}/sendMessage`,
+            {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                chat_id: chatId,
+                text,
+                disable_web_page_preview: true,
+              }),
+            },
+          );
+          return { channel: "telegram", ok: response.ok, status: response.status };
+        } catch (error) {
+          console.error("Telegram alert delivery failed:", error);
+          return { channel: "telegram", ok: false };
+        }
+      })());
+    }
+    if (slackWebhook) {
+      let webhookUrl: URL;
+      try {
+        webhookUrl = new URL(slackWebhook);
+      } catch {
+        return jsonResponse({ error: "Slack webhook secret biçimi geçersiz." }, 500);
+      }
+      if (webhookUrl.protocol !== "https:" || webhookUrl.hostname !== "hooks.slack.com") {
+        return jsonResponse({ error: "Slack webhook secret güvenli bir Slack HTTPS adresi olmalı." }, 500);
+      }
+      deliveries.push((async () => {
+        try {
+          const response = await fetch(webhookUrl, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ text }),
+          });
+          return { channel: "slack", ok: response.ok, status: response.status };
+        } catch (error) {
+          console.error("Slack alert delivery failed:", error);
+          return { channel: "slack", ok: false };
+        }
+      })());
+    }
+    if (whatsappToken && whatsappPhoneNumberId && whatsappTo) {
+      if (!/^\d{5,30}$/.test(whatsappPhoneNumberId) || !/^\+?\d{6,20}$/.test(whatsappTo)) {
+        return jsonResponse({ error: "WhatsApp Cloud API alıcı veya telefon numarası kimliği geçersiz." }, 500);
+      }
+      deliveries.push((async () => {
+        try {
+          const response = await fetch(
+            `https://graph.facebook.com/v22.0/${whatsappPhoneNumberId}/messages`,
+            {
+              method: "POST",
+              headers: {
+                Authorization: `Bearer ${whatsappToken}`,
+                "Content-Type": "application/json",
+              },
+              body: JSON.stringify({
+                messaging_product: "whatsapp",
+                to: whatsappTo,
+                type: "text",
+                text: { body: text },
+              }),
+            },
+          );
+          return { channel: "whatsapp", ok: response.ok, status: response.status };
+        } catch (error) {
+          console.error("WhatsApp alert delivery failed:", error);
+          return { channel: "whatsapp", ok: false };
+        }
+      })());
     }
 
+    const results = await Promise.all(deliveries);
+    const failed = results.filter(result => !result.ok);
+    if (failed.length) {
+      console.error("Alert channel(s) rejected the message:", failed);
+      return jsonResponse({
+        configured: results.length > 0,
+        sent: results.some(result => result.ok),
+        channels: results,
+        error: "Bir veya daha fazla bildirim kanalı mesajı kabul etmedi.",
+      }, 502);
+    }
     return jsonResponse({
-      configured: true,
-      sent: true,
+      configured: results.length > 0,
+      sent: results.length > 0,
+      channels: results,
     }, 200);
   } catch (error) {
     console.error("send-alert error:", error);

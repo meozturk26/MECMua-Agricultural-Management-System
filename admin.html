@@ -59,10 +59,15 @@
     .thread-message[data-role="user"] { border-color: var(--gold); }
     .thread-message time { display: block; margin-top: 5px; color: var(--muted); font-size: 11px; }
     .thread form { display: grid; gap: 9px; margin-top: 10px; }
+    .plan-editor { display: grid; grid-template-columns: repeat(6, minmax(100px, 1fr)); gap: 9px; margin-top: 12px; }
+    .member-form { display: grid; grid-template-columns: minmax(160px, 1fr) minmax(130px, .7fr) auto; gap: 9px; margin-top: 12px; }
+    .member-list { display: grid; gap: 8px; margin-top: 10px; }
+    .member-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 9px; border-radius: 8px; background: #17231b; }
     #adminMap { height: 340px; margin-top: 12px; border: 1px solid var(--border); border-radius: 10px; }
     .hidden, [hidden] { display: none !important; }
     @media (max-width: 650px) {
       .grid { grid-template-columns: 1fr; }
+      .plan-editor, .member-form { grid-template-columns: 1fr; }
       .topbar { align-items: flex-start; }
       main { margin-top: 18px; }
       .card { padding: 17px; }
@@ -111,6 +116,12 @@
         <div class="user-list" id="userList"></div>
       </section>
 
+      <section class="card" id="plansSection">
+        <h2>Kullanıcı paketleri ve kotaları</h2>
+        <p class="muted">AI günlük/aylık limitlerini, depolama sınırını ve gözlemci sayısını kullanıcı bazında düzenleyin.</p>
+        <div class="user-list" id="planList"></div>
+      </section>
+
       <section class="card" id="fieldsSection">
         <h2>Arazi atama ve parsel yönetimi</h2>
         <p class="muted">Koordinat girin; parsel sınırını GeoJSON veya KML dosyasıyla ekleyin.</p>
@@ -127,6 +138,7 @@
             <label for="cadastreAda">Ada no<input id="cadastreAda" maxlength="40"></label>
             <label for="cadastreParsel">Parsel no<input id="cadastreParsel" maxlength="40"></label>
           </div>
+          <label for="fieldCrops" style="margin-top:12px">Ekili Ürünler (isteğe bağlı; virgülle ayırın)<textarea id="fieldCrops" maxlength="2000" placeholder="Zeytin, Ceviz, Buğday"></textarea></label>
           <div class="actions" style="margin-top:14px">
             <button type="button" id="drawParcelButton">Parsel sınırını çiz</button>
             <button type="button" class="secondary" id="clearParcelButton">Parsel çizimini temizle</button>
@@ -167,6 +179,7 @@
       const $ = id => document.getElementById(id);
       let profiles = [];
       let fields = [];
+      let plans = [];
       let cameraField = null;
       let adminMap = null;
       let parcelLayer = null;
@@ -188,17 +201,33 @@
         return element;
       }
 
+      function parseCrops(value) {
+        const seen = new Set();
+        return value.split(/[,\n]/).reduce((crops, item) => {
+          const crop = item.trim();
+          const key = crop.toLocaleLowerCase();
+          if (crop && !seen.has(key)) {
+            seen.add(key);
+            crops.push(crop);
+          }
+          return crops;
+        }, []);
+      }
+
       async function loadAdminData() {
         setStatus('pageStatus', 'Yönetici verileri yükleniyor…');
         try {
-          const [nextProfiles, nextFields] = await Promise.all([
+          const [nextProfiles, nextFields, nextPlans] = await Promise.all([
             window.MECMuaAuth.listProfiles(),
-            window.MECMuaAuth.listAllFields()
+            window.MECMuaAuth.listAllFields(),
+            window.MECMuaAuth.listUserPlans()
           ]);
           if (window.MECMuaAuth.user?.id !== currentAdminId) return;
           profiles = nextProfiles;
           fields = nextFields;
+          plans = nextPlans;
           renderProfiles();
+          renderPlans();
           renderFields();
           setStatus('pageStatus', '');
           await loadSupportMessages();
@@ -237,6 +266,88 @@
         }
       }
 
+      function renderPlans() {
+        const list = $('planList');
+        list.replaceChildren();
+        const profilesById = new Map(profiles.map(profile => [profile.id, profile]));
+        if (!plans.length) {
+          list.append(makeElement('p', 'muted', 'Kullanıcı paketi bulunamadı.'));
+          return;
+        }
+        for (const plan of plans) {
+          const row = makeElement('article', 'user-row');
+          const profile = profilesById.get(plan.user_id);
+          row.append(
+            makeElement('strong', '', profile?.email || profile?.username || plan.user_id),
+            makeElement('div', 'field-meta', profile?.username ? `${profile.username} · ${plan.user_id}` : plan.user_id)
+          );
+          const form = makeElement('form', 'plan-editor');
+          const packageLabel = makeElement('label', '', 'Paket');
+          const packageSelect = document.createElement('select');
+          for (const [value, label] of [['free', 'Free'], ['producer', 'Producer'], ['advanced', 'Advanced']]) {
+            const option = makeElement('option', '', label);
+            option.value = value;
+            packageSelect.append(option);
+          }
+          packageSelect.value = plan.plan;
+          packageLabel.append(packageSelect);
+          const dailyLabel = makeElement('label', '', 'Günlük AI mesajı');
+          const dailyInput = document.createElement('input');
+          dailyInput.type = 'number';
+          dailyInput.min = '0';
+          dailyInput.max = '100000';
+          dailyInput.value = String(plan.daily_ai_message_limit);
+          dailyLabel.append(dailyInput);
+          const monthlyLabel = makeElement('label', '', 'Aylık rapor');
+          const monthlyInput = document.createElement('input');
+          monthlyInput.type = 'number';
+          monthlyInput.min = '0';
+          monthlyInput.max = '100000';
+          monthlyInput.value = String(plan.monthly_report_limit);
+          monthlyLabel.append(monthlyInput);
+          const storageLabel = makeElement('label', '', 'Depolama (GB)');
+          const storageInput = document.createElement('input');
+          storageInput.type = 'number';
+          storageInput.min = '0';
+          storageInput.max = '1024';
+          storageInput.step = '0.1';
+          storageInput.value = String(Number(plan.storage_limit_bytes) / (1024 ** 3));
+          storageLabel.append(storageInput);
+          const observersLabel = makeElement('label', '', 'Gözlemci sınırı');
+          const observersInput = document.createElement('input');
+          observersInput.type = 'number';
+          observersInput.min = '0';
+          observersInput.max = '4';
+          observersInput.value = String(plan.max_observers);
+          observersLabel.append(observersInput);
+          const save = makeElement('button', '', 'Kotaları kaydet');
+          save.type = 'submit';
+          form.append(packageLabel, dailyLabel, monthlyLabel, storageLabel, observersLabel, save);
+          form.addEventListener('submit', async event => {
+            event.preventDefault();
+            save.disabled = true;
+            try {
+              const updated = await window.MECMuaAuth.updateUserPlan(plan.user_id, {
+                plan: packageSelect.value,
+                daily_ai_message_limit: Number(dailyInput.value),
+                monthly_report_limit: Number(monthlyInput.value),
+                storage_limit_bytes: Math.round(Number(storageInput.value) * (1024 ** 3)),
+                max_observers: Number(observersInput.value)
+              });
+              Object.assign(plan, updated);
+              setStatus('pageStatus', 'Kullanıcı paketi ve kotaları güncellendi.', 'success');
+              renderPlans();
+            } catch (error) {
+              console.error('Could not update user package limits:', error);
+              setStatus('pageStatus', error.message || String(error), 'error');
+              save.disabled = false;
+            }
+          });
+          row.append(form);
+          list.append(row);
+        }
+      }
+
       function renderFields() {
         const list = $('fieldList');
         list.replaceChildren();
@@ -251,13 +362,63 @@
           const owner = profilesById.get(field.user_id);
           const metadata = makeElement('div', 'field-meta',
             `${owner?.email || field.user_id} · ${Number(field.latitude)}, ${Number(field.longitude)}`);
+          const cropNames = Array.isArray(field.planted_crops) ? field.planted_crops : [];
+          const crops = makeElement('div', 'field-meta',
+            `Ekili Ürünler: ${cropNames.length ? cropNames.join(', ') : '—'}`);
           const properties = field.geojson_data?.properties || {};
           const cadastre = ['il', 'ilce', 'mahalle', 'ada_no', 'parsel_no']
             .filter(key => properties[key])
             .map(key => `${key}: ${properties[key]}`)
             .join(' · ');
-          row.append(heading, metadata);
+          row.append(heading, metadata, crops);
           if (cadastre) row.append(makeElement('div', 'field-meta', cadastre));
+          const cropsForm = makeElement('form');
+          const cropsLabel = makeElement('label', '', 'Ekili Ürünleri düzenle');
+          const cropsInput = document.createElement('textarea');
+          cropsInput.maxLength = 2000;
+          cropsInput.value = cropNames.join(', ');
+          cropsLabel.append(cropsInput);
+          const saveCropsButton = makeElement('button', 'secondary', 'Ürünleri kaydet');
+          saveCropsButton.type = 'submit';
+          cropsForm.append(cropsLabel, saveCropsButton);
+          cropsForm.addEventListener('submit', event => {
+            event.preventDefault();
+            saveFieldCrops(field, cropsInput.value, saveCropsButton);
+          });
+          row.append(cropsForm);
+          const memberForm = makeElement('form', 'member-form');
+          const memberEmail = document.createElement('input');
+          memberEmail.type = 'email';
+          memberEmail.required = true;
+          memberEmail.placeholder = 'Kayıtlı kullanıcı e-postası';
+          memberEmail.setAttribute('aria-label', 'Ekip üyesi e-posta adresi');
+          const memberRole = document.createElement('select');
+          for (const [value, label] of [['observer', 'Gözlemci'], ['manager', 'Yönetici']]) {
+            const option = makeElement('option', '', label);
+            option.value = value;
+            memberRole.append(option);
+          }
+          const inviteButton = makeElement('button', 'secondary', 'Ekip üyesi ekle');
+          inviteButton.type = 'submit';
+          memberForm.append(memberEmail, memberRole, inviteButton);
+          const memberList = makeElement('div', 'member-list');
+          memberForm.addEventListener('submit', async event => {
+            event.preventDefault();
+            inviteButton.disabled = true;
+            try {
+              await window.MECMuaAuth.inviteFieldMember(field.id, memberEmail.value, memberRole.value);
+              memberEmail.value = '';
+              await renderFieldMembers(field, memberList);
+              setStatus('pageStatus', 'Ekip üyesi parsele eklendi.', 'success');
+            } catch (error) {
+              console.error('Could not invite field member:', error);
+              setStatus('pageStatus', error.message || String(error), 'error');
+            } finally {
+              inviteButton.disabled = false;
+            }
+          });
+          row.append(memberForm, memberList);
+          renderFieldMembers(field, memberList);
           const actions = makeElement('div', 'actions');
           const cameraButton = makeElement('button', 'secondary', 'Kameraları düzenle');
           cameraButton.type = 'button';
@@ -274,6 +435,54 @@
           actions.append(cameraButton, deleteButton);
           row.append(actions);
           list.append(row);
+        }
+      }
+
+      async function renderFieldMembers(field, list) {
+        list.replaceChildren(makeElement('div', 'field-meta', 'Ekip üyeleri yükleniyor…'));
+        try {
+          const members = await window.MECMuaAuth.listFieldMembers(field.id);
+          list.replaceChildren();
+          for (const member of members) {
+            const row = makeElement('div', 'member-row');
+            row.append(makeElement('span', '', `${member.member_email} · ${member.role === 'observer' ? 'Gözlemci' : 'Yönetici'} · ${member.status === 'active' ? 'Etkin' : 'Kaldırıldı'}`));
+            if (member.status === 'active') {
+              const remove = makeElement('button', 'danger', 'Kaldır');
+              remove.type = 'button';
+              remove.addEventListener('click', async () => {
+                remove.disabled = true;
+                try {
+                  await window.MECMuaAuth.removeFieldMember(member.id);
+                  await renderFieldMembers(field, list);
+                  setStatus('pageStatus', 'Ekip üyesi kaldırıldı.', 'success');
+                } catch (error) {
+                  console.error('Could not remove field member:', error);
+                  setStatus('pageStatus', error.message || String(error), 'error');
+                  remove.disabled = false;
+                }
+              });
+              row.append(remove);
+            }
+            list.append(row);
+          }
+          if (!members.length) list.append(makeElement('div', 'field-meta', 'Henüz ekip üyesi yok.'));
+        } catch (error) {
+          console.error('Could not list field members:', error);
+          list.replaceChildren(makeElement('div', 'status error', error.message || String(error)));
+        }
+      }
+
+      async function saveFieldCrops(field, value, button) {
+        button.disabled = true;
+        try {
+          const updated = await window.MECMuaAuth.updateFieldCrops(field.id, parseCrops(value));
+          field.planted_crops = updated.planted_crops || [];
+          renderFields();
+          setStatus('pageStatus', 'Parselin ekili ürünleri kaydedildi.', 'success');
+        } catch (error) {
+          console.error('Could not update assigned field crops:', error);
+          setStatus('pageStatus', error.message || String(error), 'error');
+          button.disabled = false;
         }
       }
 
@@ -439,7 +648,8 @@
             latitude: Number($('fieldLatitude').value),
             longitude: Number($('fieldLongitude').value),
             geojson_data: geojsonData,
-            rotation_plan: null
+            rotation_plan: null,
+            planted_crops: parseCrops($('fieldCrops').value)
           });
           $('assignmentForm').reset();
           setStatus('assignmentStatus', 'Arazi kullanıcıya atandı.', 'success');
